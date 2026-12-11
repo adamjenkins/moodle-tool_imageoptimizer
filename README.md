@@ -70,6 +70,14 @@ Site administration → Plugins → Admin tools → Image optimizer:
 | Compression quality (1-100) | Used when re-encoding lossy formats (JPEG/WEBP) | 80 |
 | Target format | Keep original, or convert everything to JPEG or WEBP | Keep original |
 
+## Optimization report
+
+Administrators can view the **Image optimization report** under
+Site administration → Plugins → Admin tools. It shows the number of tracked
+files, how many were reduced in size, and the total bytes saved. The totals
+cover files that are still tracked; tracking records for deleted files are
+removed automatically.
+
 ## Requirements
 
 - Moodle 5.0+ (`$plugin->requires = 2025041400`), supported up to 5.3

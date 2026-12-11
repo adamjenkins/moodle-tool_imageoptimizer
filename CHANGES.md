@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Add an administrator report showing processed files and space saved by image optimization.
+
 ## v1.1.5
 
 - Animated images (animated GIF, animated PNG and animated WebP) are now left untouched.
