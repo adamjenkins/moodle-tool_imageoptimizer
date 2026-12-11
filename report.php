@@ -35,6 +35,8 @@ $summary = \tool_imageoptimizer\report::get_summary();
 
 echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('report:title', 'tool_imageoptimizer'));
+$settingsurl = new moodle_url('/admin/settings.php', ['section' => 'tool_imageoptimizer_settings']);
+echo html_writer::tag('p', html_writer::link($settingsurl, get_string('report:settings', 'tool_imageoptimizer')));
 echo $OUTPUT->notification(get_string('report:retention', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_INFO);
 
 $table = new html_table();
@@ -57,5 +59,34 @@ $table->data = [
     ],
 ];
 echo html_writer::table($table);
+
+echo $OUTPUT->heading(get_string('report:topsavings', 'tool_imageoptimizer'), 3, 'mt-3');
+$files = \tool_imageoptimizer\report::get_top_savings();
+if (!$files) {
+    echo html_writer::tag('p', get_string('report:notopsavings', 'tool_imageoptimizer'));
+} else {
+    $table = new html_table();
+    $table->head = [
+        get_string('report:filename', 'tool_imageoptimizer'),
+        get_string('report:context', 'tool_imageoptimizer'),
+        get_string('report:originalsize', 'tool_imageoptimizer'),
+        get_string('report:optimizedsize', 'tool_imageoptimizer'),
+        get_string('report:savedspace', 'tool_imageoptimizer'),
+    ];
+    foreach ($files as $file) {
+        $contexturl = \tool_imageoptimizer\report::get_context_url($file);
+        $contextlink = $contexturl
+            ? html_writer::link($contexturl, get_string('report:viewcontext', 'tool_imageoptimizer'))
+            : get_string('report:contextunavailable', 'tool_imageoptimizer');
+        $table->data[] = [
+            s($file->filename),
+            $contextlink,
+            display_size((int) $file->originalsize),
+            display_size((int) $file->optimizedsize),
+            display_size((int) $file->savedbytes),
+        ];
+    }
+    echo html_writer::table($table);
+}
 
 echo $OUTPUT->footer();

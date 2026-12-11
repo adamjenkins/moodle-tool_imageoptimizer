@@ -28,11 +28,18 @@ if ($hassiteconfig) {
     $settings = new admin_settingpage('tool_imageoptimizer_settings', get_string('pluginname', 'tool_imageoptimizer'));
     $ADMIN->add('tools', $settings);
 
-    $ADMIN->add('tools', new admin_externalpage(
+    $reporturl = new moodle_url('/admin/tool/imageoptimizer/report.php');
+    $ADMIN->add('reports', new admin_externalpage(
         'tool_imageoptimizer_report',
         get_string('report:title', 'tool_imageoptimizer'),
-        new moodle_url('/admin/tool/imageoptimizer/report.php'),
+        $reporturl,
         'moodle/site:config'
+    ));
+
+    $settings->add(new admin_setting_heading(
+        'tool_imageoptimizer/reportlink',
+        '',
+        html_writer::link($reporturl, get_string('report:title', 'tool_imageoptimizer'))
     ));
 
     $settings->add(new admin_setting_configcheckbox(

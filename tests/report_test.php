@@ -36,13 +36,19 @@ final class report_test extends \advanced_testcase {
      * @param int $index Unique record index.
      * @param int $originalsize Original size in bytes.
      * @param int $optimizedsize Optimized size in bytes.
+     * @param \stored_file|null $file An existing file to associate with the record.
      */
-    private function create_tracking_record(int $index, int $originalsize, int $optimizedsize): void {
+    private function create_tracking_record(
+        int $index,
+        int $originalsize,
+        int $optimizedsize,
+        ?\stored_file $file = null
+    ): void {
         global $DB;
 
         $DB->insert_record('tool_imageoptimizer_files', (object) [
-            'pathnamehash' => str_pad((string) $index, 40, '0', STR_PAD_LEFT),
-            'contextid' => \context_system::instance()->id,
+            'pathnamehash' => $file ? $file->get_pathnamehash() : str_pad((string) $index, 40, '0', STR_PAD_LEFT),
+            'contextid' => $file ? $file->get_contextid() : \context_system::instance()->id,
             'component' => 'tool_imageoptimizer_test',
             'filearea' => 'test',
             'itemid' => 0,
@@ -76,5 +82,73 @@ final class report_test extends \advanced_testcase {
         $this->assertSame(3, (int) $summary->filestracked);
         $this->assertSame(1, (int) $summary->filesoptimized);
         $this->assertSame(300, (int) $summary->savedbytes);
+    }
+
+    public function test_get_top_savings(): void {
+        $this->resetAfterTest();
+
+        $this->assertSame([], report::get_top_savings());
+        $this->create_tracking_record(13, 10000, 10000);
+        $this->create_tracking_record(14, 10000, 10001);
+        $this->assertSame([], report::get_top_savings());
+
+        for ($i = 1; $i <= 12; $i++) {
+            $this->create_tracking_record($i, 1000, 1000 - $i * 10);
+        }
+
+        $files = array_values(report::get_top_savings());
+
+        $this->assertCount(10, $files);
+        $this->assertSame(
+            ['image12.jpg', 'image11.jpg', 'image10.jpg', 'image9.jpg', 'image8.jpg',
+                'image7.jpg', 'image6.jpg', 'image5.jpg', 'image4.jpg', 'image3.jpg'],
+            array_column($files, 'filename')
+        );
+        $this->assertSame(1000, (int) $files[0]->originalsize);
+        $this->assertSame(880, (int) $files[0]->optimizedsize);
+        $this->assertSame(120, (int) $files[0]->savedbytes);
+    }
+
+    public function test_get_context_url(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        $course = $this->getDataGenerator()->create_course();
+        $context = \context_course::instance($course->id);
+        $file = get_file_storage()->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'tool_imageoptimizer_test',
+            'filearea' => 'test',
+            'itemid' => 0,
+            'filepath' => '/',
+            'filename' => 'photo.jpg',
+        ], 'image contents');
+        $this->create_tracking_record(1, 1000, 100, $file);
+
+        $tracking = array_values(report::get_top_savings())[0];
+        $this->assertEquals($context->get_url(), report::get_context_url($tracking));
+
+        $DB->set_field('tool_imageoptimizer_files', 'contextid', 999999999);
+        $tracking = array_values(report::get_top_savings())[0];
+        $this->assertNull(report::get_context_url($tracking));
+
+        $DB->set_field('tool_imageoptimizer_files', 'contextid', $context->id);
+        $file->delete();
+        $tracking = array_values(report::get_top_savings())[0];
+        $this->assertNull(report::get_context_url($tracking));
+    }
+
+    public function test_get_context_url_for_activity(): void {
+        $this->resetAfterTest();
+
+        $course = $this->getDataGenerator()->create_course();
+        $page = $this->getDataGenerator()->create_module('page', ['course' => $course->id]);
+        $context = \context_module::instance($page->cmid);
+        $tracking = (object) ['fileid' => 1, 'contextid' => $context->id];
+
+        $this->assertEquals(
+            new \moodle_url('/mod/page/view.php', ['id' => $page->cmid]),
+            report::get_context_url($tracking)
+        );
     }
 }

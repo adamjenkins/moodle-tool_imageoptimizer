@@ -44,4 +44,43 @@ class report {
                FROM {tool_imageoptimizer_files}"
         );
     }
+
+    /**
+     * Get the ten tracked files with the largest savings.
+     *
+     * @return \stdClass[] Files ordered by savings, then tracking ID.
+     */
+    public static function get_top_savings(): array {
+        global $DB;
+
+        return $DB->get_records_sql(
+            "SELECT o.id, o.filename, o.contextid, f.id AS fileid, o.originalsize, o.optimizedsize,
+                    o.originalsize - o.optimizedsize AS savedbytes
+               FROM {tool_imageoptimizer_files} o
+          LEFT JOIN {files} f ON f.pathnamehash = o.pathnamehash
+              WHERE o.originalsize > o.optimizedsize
+           ORDER BY savedbytes DESC, o.id ASC",
+            [],
+            0,
+            10
+        );
+    }
+
+    /**
+     * Get the Moodle context URL for a tracked file that still exists.
+     *
+     * @param \stdClass $file A record returned by get_top_savings().
+     * @return \moodle_url|null The context URL, or null if the file or context no longer exists.
+     */
+    public static function get_context_url(\stdClass $file): ?\moodle_url {
+        if (empty($file->fileid)) {
+            return null;
+        }
+
+        $context = \context::instance_by_id((int) $file->contextid, IGNORE_MISSING);
+        if (!$context) {
+            return null;
+        }
+        return $context->get_url();
+    }
 }

@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Add an administrator report showing processed files and space saved by image optimization.
+- Add an administrator report under Reports, showing processed files, space saved,
+  and the ten files with the largest savings.
 
 ## v1.1.5
 
