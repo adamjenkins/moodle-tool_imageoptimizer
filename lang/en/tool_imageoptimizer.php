@@ -24,9 +24,16 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['course:disabled'] = 'Image optimization is not enabled on this site.';
+$string['course:intro'] = 'To save storage space and speed up page loading, large images of courses can be resized and recompressed automatically. Images that were already optimized are not restored when you opt out.';
+$string['course:notallowed'] = 'The administrator did not allow courses to opt out of image optimization.';
+$string['course:optout'] = 'Do not optimize the images of this course';
+$string['course:optout_help'] = 'Tick this box if the original images must stay untouched, for example in a course about image formats.';
 $string['format:jpeg'] = 'JPEG';
 $string['format:keep'] = 'Keep original';
 $string['format:webp'] = 'WEBP';
+$string['imageoptimizer:manageoptout'] = 'Opt a course out of image optimization';
+$string['nav:course'] = 'Image optimization';
 $string['pluginname'] = 'Image optimizer';
 $string['privacy:metadata:tool_imageoptimizer_files'] = 'Records of files that have been processed by the image optimizer.';
 $string['privacy:metadata:tool_imageoptimizer_files:filename'] = 'The name of the processed file.';
@@ -35,6 +42,8 @@ $string['privacy:metadata:tool_imageoptimizer_files:originalsize'] = 'The size o
 $string['privacy:metadata:tool_imageoptimizer_files:pathnamehash'] = 'The path hash identifying the processed file within Moodle\'s file storage.';
 $string['privacy:metadata:tool_imageoptimizer_files:timeprocessed'] = 'The time the file was processed.';
 $string['privacy:metadata:tool_imageoptimizer_files:userid'] = 'The ID of the user who owned the file when it was processed.';
+$string['settings:allowcourseoptout'] = 'Allow courses to opt out';
+$string['settings:allowcourseoptout_desc'] = 'When enabled, teachers can exclude the files of their course from optimization (Course > Image optimization). When disabled, existing opt-outs are ignored.';
 $string['settings:enabled'] = 'Enable image optimization';
 $string['settings:enabled_desc'] = 'When enabled, the scheduled task will optimize eligible image files.';
 $string['settings:maxheight'] = 'Maximum height (px)';

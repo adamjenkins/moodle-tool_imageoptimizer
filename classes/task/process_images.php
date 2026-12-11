@@ -87,15 +87,18 @@ class process_images extends \core\task\scheduled_task {
         // belongs to the file they point at, and rewriting one would turn the
         // alias into a standalone copy.
         [$mimesql, $params] = $DB->get_in_or_equal(self::ALLOWED_MIMETYPES, SQL_PARAMS_NAMED, 'mime');
+        $exclusion = \tool_imageoptimizer\course_optout::get_exclusion_sql();
         $sql = "SELECT f.*
                   FROM {files} f
              LEFT JOIN {tool_imageoptimizer_files} o ON o.pathnamehash = f.pathnamehash
+             LEFT JOIN {context} ctx ON ctx.id = f.contextid
                  WHERE f.mimetype {$mimesql}
                    AND f.filename <> '.'
                    AND f.filesize > :minsize
                    AND f.component <> 'tool_imageoptimizer'
                    AND f.referencefileid IS NULL
                    AND o.id IS NULL
+                   {$exclusion}
               ORDER BY f.id ASC";
 
         $fs = get_file_storage();

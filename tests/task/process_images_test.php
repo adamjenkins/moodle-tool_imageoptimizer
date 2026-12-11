@@ -713,4 +713,71 @@ final class process_images_test extends \advanced_testcase {
         $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $alias->get_pathnamehash()]));
         $this->assertEquals(1, $fs->get_references_count_by_storedfile($targetafter));
     }
+
+    /**
+     * Files of an opted-out course (and of its activities) are left alone, others are optimized.
+     */
+    public function test_execute_skips_opted_out_courses(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        set_config('minsizekb', 1, 'tool_imageoptimizer');
+
+        $generator = $this->getDataGenerator();
+        $optedout = $generator->create_course();
+        $other = $generator->create_course();
+        $page = $generator->create_module('page', ['course' => $optedout->id]);
+
+        $fs = get_file_storage();
+        $contexts = [
+            'course' => \context_course::instance($optedout->id),
+            'module' => \context_module::instance($page->cmid),
+            'other' => \context_course::instance($other->id),
+        ];
+        $files = [];
+        foreach ($contexts as $key => $context) {
+            $files[$key] = $fs->create_file_from_string([
+                'contextid' => $context->id,
+                'component' => 'tool_imageoptimizer_test',
+                'filearea'  => 'test',
+                'itemid'    => 0,
+                'filepath'  => '/',
+                'filename'  => 'photo.png',
+            ], $this->make_png(2000, 1500));
+        }
+
+        \tool_imageoptimizer\course_optout::set_opted_out($optedout->id, true);
+        (new process_images())->execute();
+
+        $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['course']->get_pathnamehash()]));
+        $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['module']->get_pathnamehash()]));
+        $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['other']->get_pathnamehash()]));
+
+        // Opting back in makes the course eligible again.
+        \tool_imageoptimizer\course_optout::set_opted_out($optedout->id, false);
+        (new process_images())->execute();
+        $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['course']->get_pathnamehash()]));
+        $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['module']->get_pathnamehash()]));
+    }
+
+    /**
+     * The site setting can disable opt-outs, and deleting a course forgets its opt-out.
+     */
+    public function test_optout_setting_and_course_deletion(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        $course = $this->getDataGenerator()->create_course();
+        \tool_imageoptimizer\course_optout::set_opted_out($course->id, true);
+        $this->assertTrue(\tool_imageoptimizer\course_optout::is_opted_out($course->id));
+
+        set_config('allowcourseoptout', 0, 'tool_imageoptimizer');
+        $this->assertFalse(\tool_imageoptimizer\course_optout::is_opted_out($course->id));
+        $this->assertSame('', \tool_imageoptimizer\course_optout::get_exclusion_sql());
+
+        set_config('allowcourseoptout', 1, 'tool_imageoptimizer');
+        delete_course($course, false);
+        $this->assertFalse($DB->record_exists('tool_imageoptimizer_course', ['courseid' => $course->id]));
+    }
 }

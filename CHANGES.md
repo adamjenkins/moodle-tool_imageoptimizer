@@ -1,5 +1,13 @@
 # Changes
 
+## v1.2.0
+
+- Teachers can now opt their course out of image optimization (Course > Image optimization).
+  The files of an opted-out course and of its activities are left untouched. The new
+  capability `tool/imageoptimizer:manageoptout` controls who can do it, and the new setting
+  "Allow courses to opt out" (on by default) lets the administrator disable the feature.
+  Existing installations are not affected until a teacher opts a course out.
+
 ## v1.1.5
 
 - Animated images (animated GIF, animated PNG and animated WebP) are now left untouched.

@@ -78,4 +78,11 @@ if ($hassiteconfig) {
             'webp' => get_string('format:webp', 'tool_imageoptimizer'),
         ]
     ));
+
+    $settings->add(new admin_setting_configcheckbox(
+        'tool_imageoptimizer/allowcourseoptout',
+        get_string('settings:allowcourseoptout', 'tool_imageoptimizer'),
+        get_string('settings:allowcourseoptout_desc', 'tool_imageoptimizer'),
+        1
+    ));
 }

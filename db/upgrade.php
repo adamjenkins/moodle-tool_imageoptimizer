@@ -56,5 +56,21 @@ function xmldb_tool_imageoptimizer_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026100400, 'tool', 'imageoptimizer');
     }
 
+    if ($oldversion < 2026111100) {
+        // Per-course opt-out, set by teachers.
+        $table = new xmldb_table('tool_imageoptimizer_course');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('courseid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('optout', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1');
+        $table->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('courseid', XMLDB_KEY_FOREIGN_UNIQUE, ['courseid'], 'course', ['id']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        upgrade_plugin_savepoint(true, 2026111100, 'tool', 'imageoptimizer');
+    }
+
     return true;
 }
