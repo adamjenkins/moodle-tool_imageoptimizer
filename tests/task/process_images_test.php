@@ -752,16 +752,28 @@ final class process_images_test extends \advanced_testcase {
         \tool_imageoptimizer\course_optout::set_opted_out($optedout->id, true);
         (new process_images())->execute();
 
-        $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['course']->get_pathnamehash()]));
-        $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['module']->get_pathnamehash()]));
-        $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['other']->get_pathnamehash()]));
-        $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['othermodule']->get_pathnamehash()]));
+        $this->assertFalse(
+            $DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['course']->get_pathnamehash()])
+        );
+        $this->assertFalse(
+            $DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['module']->get_pathnamehash()])
+        );
+        $this->assertTrue(
+            $DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['other']->get_pathnamehash()])
+        );
+        $this->assertTrue(
+            $DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['othermodule']->get_pathnamehash()])
+        );
 
         // Opting back in makes the course eligible again.
         \tool_imageoptimizer\course_optout::set_opted_out($optedout->id, false);
         (new process_images())->execute();
-        $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['course']->get_pathnamehash()]));
-        $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['module']->get_pathnamehash()]));
+        $this->assertTrue(
+            $DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['course']->get_pathnamehash()])
+        );
+        $this->assertTrue(
+            $DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['module']->get_pathnamehash()])
+        );
     }
 
     /**
