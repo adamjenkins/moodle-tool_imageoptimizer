@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="admin/tool/imageoptimizer/db" VERSION="20261111" COMMENT="XMLDB file for Moodle admin/tool/imageoptimizer"
+<XMLDB PATH="admin/tool/imageoptimizer/db" VERSION="20261211" COMMENT="XMLDB file for Moodle admin/tool/imageoptimizer"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../../lib/xmldb/xmldb.xsd"
 >

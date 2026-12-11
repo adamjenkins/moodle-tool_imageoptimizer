@@ -728,12 +728,14 @@ final class process_images_test extends \advanced_testcase {
         $optedout = $generator->create_course();
         $other = $generator->create_course();
         $page = $generator->create_module('page', ['course' => $optedout->id]);
+        $otherpage = $generator->create_module('page', ['course' => $other->id]);
 
         $fs = get_file_storage();
         $contexts = [
             'course' => \context_course::instance($optedout->id),
             'module' => \context_module::instance($page->cmid),
             'other' => \context_course::instance($other->id),
+            'othermodule' => \context_module::instance($otherpage->cmid),
         ];
         $files = [];
         foreach ($contexts as $key => $context) {
@@ -753,12 +755,33 @@ final class process_images_test extends \advanced_testcase {
         $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['course']->get_pathnamehash()]));
         $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['module']->get_pathnamehash()]));
         $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['other']->get_pathnamehash()]));
+        $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['othermodule']->get_pathnamehash()]));
 
         // Opting back in makes the course eligible again.
         \tool_imageoptimizer\course_optout::set_opted_out($optedout->id, false);
         (new process_images())->execute();
         $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['course']->get_pathnamehash()]));
         $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['module']->get_pathnamehash()]));
+    }
+
+    /**
+     * A context whose path only shares a partial course ID remains eligible.
+     */
+    public function test_optout_does_not_exclude_partial_path_matches(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        $generator = $this->getDataGenerator();
+        $optedout = $generator->create_course();
+        $other = $generator->create_course();
+        $optedoutcontext = \context_course::instance($optedout->id);
+        $othercontext = \context_course::instance($other->id);
+        $DB->set_field('context', 'path', $optedoutcontext->path . '0', ['id' => $othercontext->id]);
+        \tool_imageoptimizer\course_optout::set_opted_out($optedout->id, true);
+
+        $exclusion = \tool_imageoptimizer\course_optout::get_exclusion_sql();
+        $sql = "SELECT ctx.id FROM {context} ctx WHERE ctx.id = :id {$exclusion}";
+        $this->assertTrue($DB->record_exists_sql($sql, ['id' => $othercontext->id]));
     }
 
     /**

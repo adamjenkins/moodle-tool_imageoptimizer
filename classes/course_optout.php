@@ -83,12 +83,13 @@ class course_optout {
         if (!self::is_allowed() || !$DB->record_exists(self::TABLE, ['optout' => 1])) {
             return '';
         }
-        $like = $DB->sql_like('ctx.path', $DB->sql_concat('cctx.path', "'/%'"));
+        $prefix = $DB->sql_concat('cctx.path', "'/'");
+        $descendant = $DB->sql_substr('ctx.path', 1, $DB->sql_length($prefix));
         return "AND NOT EXISTS (
                     SELECT 1
                       FROM {" . self::TABLE . "} oc
                       JOIN {context} cctx ON cctx.instanceid = oc.courseid AND cctx.contextlevel = " . CONTEXT_COURSE . "
-                     WHERE oc.optout = 1 AND (ctx.id = cctx.id OR {$like})
+                     WHERE oc.optout = 1 AND (ctx.id = cctx.id OR {$descendant} = {$prefix})
                 )";
     }
 
