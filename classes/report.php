@@ -46,30 +46,96 @@ class report {
     }
 
     /**
-     * Get the ten tracked files with the largest savings.
+     * SQL for tracked files that were reduced in size.
+     *
+     * @return string
+     */
+    private static function optimized_files_sql(): string {
+        return "SELECT o.id, o.filename, o.contextid, f.id AS fileid, o.originalsize, o.optimizedsize,
+                       o.originalsize - o.optimizedsize AS savedbytes, o.timeprocessed
+                  FROM {tool_imageoptimizer_files} o
+             LEFT JOIN {files} f ON f.pathnamehash = o.pathnamehash
+                 WHERE o.originalsize > o.optimizedsize";
+    }
+
+    /**
+     * Get the five tracked files with the largest savings.
      *
      * @return \stdClass[] Files ordered by savings, then tracking ID.
      */
     public static function get_top_savings(): array {
         global $DB;
 
-        return $DB->get_records_sql(
-            "SELECT o.id, o.filename, o.contextid, f.id AS fileid, o.originalsize, o.optimizedsize,
-                    o.originalsize - o.optimizedsize AS savedbytes
-               FROM {tool_imageoptimizer_files} o
-          LEFT JOIN {files} f ON f.pathnamehash = o.pathnamehash
-              WHERE o.originalsize > o.optimizedsize
-           ORDER BY savedbytes DESC, o.id ASC",
-            [],
-            0,
-            10
-        );
+        return $DB->get_records_sql(self::optimized_files_sql() . " ORDER BY savedbytes DESC, o.id ASC", [], 0, 5);
+    }
+
+    /**
+     * Get the five most recently optimized files.
+     *
+     * @return \stdClass[] Files ordered by processing time, then tracking ID.
+     */
+    public static function get_recent_optimizations(): array {
+        global $DB;
+
+        return $DB->get_records_sql(self::optimized_files_sql() . " ORDER BY o.timeprocessed DESC, o.id DESC", [], 0, 5);
+    }
+
+    /**
+     * Get all optimized files for export, most recent first.
+     *
+     * The caller must close the returned recordset.
+     *
+     * @return \moodle_recordset
+     */
+    public static function get_optimized_recordset(): \moodle_recordset {
+        global $DB;
+
+        return $DB->get_recordset_sql(self::optimized_files_sql() . " ORDER BY o.timeprocessed DESC, o.id DESC");
+    }
+
+    /**
+     * Get the columns used by the CSV export.
+     *
+     * @return array
+     */
+    public static function get_export_columns(): array {
+        return [
+            get_string('report:filename', 'tool_imageoptimizer'),
+            get_string('report:context', 'tool_imageoptimizer'),
+            get_string('report:originalbytes', 'tool_imageoptimizer'),
+            get_string('report:optimizedbytes', 'tool_imageoptimizer'),
+            get_string('report:savedbytes', 'tool_imageoptimizer'),
+            get_string('report:processedutc', 'tool_imageoptimizer'),
+        ];
+    }
+
+    /**
+     * Format an optimized file for CSV export.
+     *
+     * @param \stdClass $file A tracked file record.
+     * @return array
+     */
+    public static function format_export_row(\stdClass $file): array {
+        $contexturl = self::get_context_url($file);
+        $filename = $file->filename;
+        // Moodle 5.0's original CSV writer does not escape spreadsheet formulas.
+        if (preg_match('/^[\x00-\x20]*[=+\-@]|^[\t\r\n]/', $filename)) {
+            $filename = "'" . $filename;
+        }
+        return [
+            $filename,
+            $contexturl ? $contexturl->out(false) : '',
+            (int) $file->originalsize,
+            (int) $file->optimizedsize,
+            (int) $file->savedbytes,
+            gmdate('Y-m-d H:i:s', (int) $file->timeprocessed),
+        ];
     }
 
     /**
      * Get the Moodle context URL for a tracked file that still exists.
      *
-     * @param \stdClass $file A record returned by get_top_savings().
+     * @param \stdClass $file A tracked file record.
      * @return \moodle_url|null The context URL, or null if the file or context no longer exists.
      */
     public static function get_context_url(\stdClass $file): ?\moodle_url {

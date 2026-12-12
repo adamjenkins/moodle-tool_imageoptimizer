@@ -75,11 +75,16 @@ Site administration → Plugins → Admin tools → Image optimizer:
 Administrators can view the **Image optimization report** under
 Site administration → Reports or follow the link on the plugin settings page.
 The report also links back to the settings page. It shows the number of tracked
-files, how many were reduced in size, the total bytes saved, and the ten files
-with the largest space savings. For each file, the report links to its Moodle
-context when available, such as a course or activity; this is not necessarily
-the exact location where the image appears. These figures cover files that are
-still tracked; tracking records for deleted files are removed automatically.
+files, how many were reduced in size, the total bytes saved, the five files
+with the largest savings, and the five most recent optimizations. Administrators
+can download a CSV of all tracked files that were reduced in size, with sizes
+in bytes and processing dates in UTC. For each file, the report links to its
+Moodle context when available, such as a course or activity; this is not
+necessarily the exact location where the image appears. These figures cover
+files that are still tracked; tracking records for deleted files are removed
+automatically. Files examined but not reduced are excluded from the lists and
+CSV; technical errors are logged by the scheduled task, not recorded in the
+report.
 
 ## Requirements
 

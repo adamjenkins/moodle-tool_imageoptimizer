@@ -98,15 +98,81 @@ final class report_test extends \advanced_testcase {
 
         $files = array_values(report::get_top_savings());
 
-        $this->assertCount(10, $files);
+        $this->assertCount(5, $files);
         $this->assertSame(
-            ['image12.jpg', 'image11.jpg', 'image10.jpg', 'image9.jpg', 'image8.jpg',
-                'image7.jpg', 'image6.jpg', 'image5.jpg', 'image4.jpg', 'image3.jpg'],
+            ['image12.jpg', 'image11.jpg', 'image10.jpg', 'image9.jpg', 'image8.jpg'],
             array_column($files, 'filename')
         );
         $this->assertSame(1000, (int) $files[0]->originalsize);
         $this->assertSame(880, (int) $files[0]->optimizedsize);
         $this->assertSame(120, (int) $files[0]->savedbytes);
+    }
+
+    public function test_get_recent_optimizations(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        $this->assertSame([], report::get_recent_optimizations());
+        for ($i = 1; $i <= 8; $i++) {
+            $this->create_tracking_record($i, 1000, 900);
+            $DB->set_field('tool_imageoptimizer_files', 'timeprocessed', 1000 + $i, ['filename' => "image{$i}.jpg"]);
+        }
+        $DB->set_field('tool_imageoptimizer_files', 'timeprocessed', 1008, ['filename' => 'image7.jpg']);
+        $this->create_tracking_record(9, 10000, 10000);
+        $this->create_tracking_record(10, 10000, 10001);
+
+        $files = array_values(report::get_recent_optimizations());
+
+        $this->assertSame(
+            ['image8.jpg', 'image7.jpg', 'image6.jpg', 'image5.jpg', 'image4.jpg'],
+            array_column($files, 'filename')
+        );
+    }
+
+    public function test_csv_export_contains_all_optimized_files(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        for ($i = 1; $i <= 7; $i++) {
+            $this->create_tracking_record($i, 1000, 900);
+            $DB->set_field('tool_imageoptimizer_files', 'timeprocessed', 1000 + $i, ['filename' => "image{$i}.jpg"]);
+        }
+        $DB->set_field('tool_imageoptimizer_files', 'filename', '=SUM(1,2).jpg', ['filename' => 'image7.jpg']);
+        $DB->set_field('tool_imageoptimizer_files', 'filename', '  +1.jpg', ['filename' => 'image6.jpg']);
+        $DB->set_field('tool_imageoptimizer_files', 'filename', "\tname.jpg", ['filename' => 'image5.jpg']);
+        $this->create_tracking_record(8, 1000, 1000);
+        $this->create_tracking_record(9, 1000, 1001);
+
+        $records = report::get_optimized_recordset();
+        try {
+            $path = \core\dataformat::write_data(
+                'image-optimizations',
+                'csv',
+                report::get_export_columns(),
+                $records,
+                [report::class, 'format_export_row']
+            );
+        } finally {
+            $records->close();
+        }
+
+        $handle = fopen($path, 'r');
+        if (fread($handle, 3) !== "\xEF\xBB\xBF") {
+            rewind($handle);
+        }
+        $header = fgetcsv($handle, 0, ',', '"', '\\');
+        $this->assertSame(report::get_export_columns(), $header);
+        $rows = [];
+        while (($row = fgetcsv($handle, 0, ',', '"', '\\')) !== false) {
+            $rows[] = $row;
+        }
+        fclose($handle);
+
+        $this->assertCount(7, $rows);
+        $this->assertSame(["'=SUM(1,2).jpg", '', '1000', '900', '100', '1970-01-01 00:16:47'], $rows[0]);
+        $this->assertSame("'  +1.jpg", $rows[1][0]);
+        $this->assertSame("'\tname.jpg", $rows[2][0]);
+        $this->assertSame('image1.jpg', $rows[6][0]);
     }
 
     public function test_get_context_url(): void {
@@ -127,6 +193,7 @@ final class report_test extends \advanced_testcase {
 
         $tracking = array_values(report::get_top_savings())[0];
         $this->assertEquals($context->get_url(), report::get_context_url($tracking));
+        $this->assertSame($context->get_url()->out(false), report::format_export_row($tracking)[1]);
 
         $DB->set_field('tool_imageoptimizer_files', 'contextid', 999999999);
         $tracking = array_values(report::get_top_savings())[0];

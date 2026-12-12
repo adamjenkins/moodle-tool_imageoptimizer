@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Add an administrator report under Reports, showing processed files, space saved,
-  and the ten files with the largest savings.
+  the five largest savings, the five most recent optimizations, and a CSV export.
 
 ## v1.1.5
 
