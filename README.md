@@ -69,6 +69,18 @@ Site administration → Plugins → Admin tools → Image optimizer:
 | Maximum width / height (px) | Images larger than this are resized down, preserving aspect ratio | 1920 / 1080 |
 | Compression quality (1-100) | Used when re-encoding lossy formats (JPEG/WEBP) | 80 |
 | Target format | Keep original, or convert everything to JPEG or WEBP | Keep original |
+| Allow courses to opt out | Lets teachers exclude their course from optimization | On |
+
+## Course opt-out
+
+Users with the `tool/imageoptimizer:manageoptout` capability (editing teachers
+and managers by default) get an *Image optimization* entry in the course
+menu. Ticking "Do not optimize the images of this course" excludes every file
+of the course and of its activities from the scheduled task, for example in a
+course about image formats. Unticking it makes the files eligible again.
+Files that were optimized before the opt-out are **not** restored, since no
+backup is kept. If the administrator turns off "Allow courses to opt out",
+existing opt-outs are ignored.
 
 ## Requirements
 
