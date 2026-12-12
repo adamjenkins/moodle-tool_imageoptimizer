@@ -24,9 +24,17 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['course:disabled'] = 'Image optimization is currently switched off on this site. Your choice is kept and applies once it is switched on.';
+$string['course:intro'] = 'To save storage space and speed up page loading, large images of courses can be resized and recompressed automatically. Images that were already optimized are not restored when you opt out.';
+$string['course:notallowed'] = 'The administrator did not allow courses to opt out of image optimization.';
+$string['course:optout'] = 'Do not optimize the images of this course';
+$string['course:optout_help'] = 'Tick this box if the original images must stay untouched, for example in a course about image formats.';
+$string['event:courseoptoutupdated'] = 'Course image optimization opt-out updated';
 $string['format:jpeg'] = 'JPEG';
 $string['format:keep'] = 'Keep original';
 $string['format:webp'] = 'WEBP';
+$string['imageoptimizer:manageoptout'] = 'Opt a course out of image optimization';
+$string['nav:course'] = 'Image optimization';
 $string['pluginname'] = 'Image optimizer';
 $string['privacy:metadata:tool_imageoptimizer_files'] = 'Records of files that have been processed by the image optimizer.';
 $string['privacy:metadata:tool_imageoptimizer_files:filename'] = 'The name of the processed file.';
@@ -58,8 +66,10 @@ $string['report:title'] = 'Image optimization report';
 $string['report:topsavings'] = 'Top 5 files by space saved';
 $string['report:value'] = 'Value';
 $string['report:viewcontext'] = 'View context';
+$string['settings:allowcourseoptout'] = 'Allow courses to opt out';
+$string['settings:allowcourseoptout_desc'] = 'When enabled, teachers can exclude the files of their course from optimization (Course > Image optimization). When disabled, existing opt-outs are ignored.';
 $string['settings:enabled'] = 'Enable image optimization';
-$string['settings:enabled_desc'] = 'When enabled, the scheduled task will optimize eligible image files.';
+$string['settings:enabled_desc'] = 'When enabled, the scheduled task will optimize eligible image files. The optimized image replaces the original, and no copy of the original is kept: back up the file storage first if you may need the originals.';
 $string['settings:maxheight'] = 'Maximum height (px)';
 $string['settings:maxheight_desc'] = 'Images taller than this will be resized down to this height, preserving aspect ratio.';
 $string['settings:maxwidth'] = 'Maximum width (px)';

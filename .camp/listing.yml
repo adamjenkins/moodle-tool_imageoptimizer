@@ -9,6 +9,13 @@ description: |
   usage and improving page load times. Polling the files table sidesteps the
   lack of a universal "file uploaded" event in Moodle's file API, so images
   from every component are covered.
+
+  Teachers can opt a course out (Course > Image optimization) when its
+  original images must stay untouched, for example in a course about image
+  formats. The opt-out covers the course and its activities, travels with
+  backups, restores, course copies and imports, and can be switched off by
+  the administrator. Optimized images replace the originals and no copy is
+  kept, so back up the file storage first if you may need them.
 labels:
   # Required disclosure labels — pick all that apply (RFC §4.7):
   #   fully-free | freemium | paid-service | external-account
