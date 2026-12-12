@@ -82,6 +82,16 @@ Files that were optimized before the opt-out are **not** restored, since no
 backup is kept. If the administrator turns off "Allow courses to opt out",
 existing opt-outs are ignored.
 
+The opt-out is on by default, so after upgrading any editing teacher can opt
+their course out. Turn off "Allow courses to opt out" if you want every course
+optimized.
+
+The opt-out travels with the course. Restoring a backup of an opted-out course,
+copying it, or importing its activities into another course opts that course
+out too. A restore only ever turns the opt-out on. Backups made before 1.2.0, or
+on a site without this plugin, restore as before, and a site without this plugin
+ignores the opt-out in a backup.
+
 ## Requirements
 
 - Moodle 5.0+ (`$plugin->requires = 2025041400`), supported up to 5.3
