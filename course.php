@@ -46,7 +46,7 @@ $PAGE->set_heading(format_string($course->fullname, true, ['context' => $context
 $download = optional_param('download', '', PARAM_ALPHA);
 if ($download === 'csv') {
     if (!course_report::is_allowed()) {
-        throw new moodle_exception('course:reportdisabled', 'tool_imageoptimizer');
+        redirect($url, get_string('course:reportdisabled', 'tool_imageoptimizer'), null, \core\output\notification::NOTIFY_ERROR);
     }
     \core\dataformat::download_data(
         'course-image-optimizations',
