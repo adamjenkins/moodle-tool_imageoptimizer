@@ -31,9 +31,8 @@ require_once($CFG->dirroot . '/admin/tool/imageoptimizer/db/upgradelib.php');
 
 /**
  * Tests for tool_imageoptimizer_upgrade_backfill_userids().
- *
- * @covers ::tool_imageoptimizer_upgrade_backfill_userids
  */
+#[\PHPUnit\Framework\Attributes\CoversFunction('tool_imageoptimizer_upgrade_backfill_userids')]
 final class upgradelib_test extends \advanced_testcase {
     /**
      * Insert a tracking row without an owner, as rows written before the userid column existed.

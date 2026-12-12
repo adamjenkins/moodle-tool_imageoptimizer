@@ -26,9 +26,8 @@ namespace tool_imageoptimizer;
 
 /**
  * Tests for report totals.
- *
- * @covers \tool_imageoptimizer\report
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\tool_imageoptimizer\report::class)]
 final class report_test extends \advanced_testcase {
     /**
      * Insert a tracking record with the given size values.

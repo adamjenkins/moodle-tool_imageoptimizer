@@ -31,9 +31,8 @@ use core_privacy\local\request\writer;
 
 /**
  * Tests for the privacy provider.
- *
- * @covers \tool_imageoptimizer\privacy\provider
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\tool_imageoptimizer\privacy\provider::class)]
 final class provider_test extends \core_privacy\tests\provider_testcase {
     /**
      * Insert a tracking row for a file owned by the given user, in the given context.

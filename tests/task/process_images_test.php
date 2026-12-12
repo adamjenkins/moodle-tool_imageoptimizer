@@ -27,9 +27,8 @@ namespace tool_imageoptimizer\task;
 
 /**
  * Tests for process_images.
- *
- * @covers \tool_imageoptimizer\task\process_images
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\tool_imageoptimizer\task\process_images::class)]
 final class process_images_test extends \advanced_testcase {
     /**
      * Build a solid-colour PNG of the given dimensions, large enough that
