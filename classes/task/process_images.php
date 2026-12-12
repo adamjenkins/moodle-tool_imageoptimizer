@@ -86,6 +86,10 @@ class process_images extends \core\task\scheduled_task {
         // Aliases (referencefileid set) are never selected: their content
         // belongs to the file they point at, and rewriting one would turn the
         // alias into a standalone copy.
+        // Draft files are skipped: they are temporary copies that an open form
+        // saves back over the real file, so optimizing one would write it over a
+        // course that opted out, and would leave the real file with its old
+        // mimetype. The real file is optimized on its own after the save.
         [$mimesql, $params] = $DB->get_in_or_equal(self::ALLOWED_MIMETYPES, SQL_PARAMS_NAMED, 'mime');
         $exclusion = \tool_imageoptimizer\course_optout::get_exclusion_sql();
         $sql = "SELECT f.*
@@ -96,6 +100,7 @@ class process_images extends \core\task\scheduled_task {
                    AND f.filename <> '.'
                    AND f.filesize > :minsize
                    AND f.component <> 'tool_imageoptimizer'
+                   AND NOT (f.component = 'user' AND f.filearea = 'draft')
                    AND f.referencefileid IS NULL
                    AND o.id IS NULL
                    {$exclusion}
@@ -402,9 +407,8 @@ class process_images extends \core\task\scheduled_task {
         int $quality,
         ?string $inputformat = null
     ): ?string {
+        $previouslimits = self::set_imagick_limits();
         try {
-            self::set_imagick_limits();
-
             // Ping first (reads headers only) and refuse multi-frame input:
             // every frame would be decoded, and only one would survive.
             $probe = new \Imagick();
@@ -465,36 +469,83 @@ class process_images extends \core\task\scheduled_task {
             return $newcontent;
         } catch (\ImagickException $e) {
             return null;
+        } finally {
+            self::restore_imagick_limits($previouslimits);
         }
     }
 
     /**
-     * Bound ImageMagick's own resource use for the decode, rather than relying
-     * on the distribution's policy.xml. The limits are process-wide and are
-     * generous for any legitimate upload.
+     * The ImageMagick resource limits set for the decode.
+     *
+     * There is no time limit: older ImageMagick releases measured it across the
+     * whole process and ended the process when it ran out, which would kill a
+     * cron run that handles many images. The pixel, memory and disk limits
+     * bound the work of each decode instead.
+     *
+     * @return int[] Imagick constant name => limit
      */
-    protected static function set_imagick_limits(): void {
-        $limits = [
+    public static function imagick_limits(): array {
+        return [
             'RESOURCETYPE_AREA'   => self::MAX_PIXELS,
             'RESOURCETYPE_WIDTH'  => 20000,
             'RESOURCETYPE_HEIGHT' => 20000,
             'RESOURCETYPE_MEMORY' => 256 * 1024 * 1024,
             'RESOURCETYPE_MAP'    => 512 * 1024 * 1024,
             'RESOURCETYPE_DISK'   => 1024 * 1024 * 1024,
-            'RESOURCETYPE_TIME'   => 60,
         ];
-        foreach ($limits as $name => $value) {
+    }
+
+    /**
+     * Bound ImageMagick's own resource use for the decode, rather than relying
+     * on the distribution's policy.xml. The limits are generous for any
+     * legitimate upload. They are process-wide, so the previous values are
+     * returned for restore_imagick_limits(): other code running later in the
+     * same cron process keeps its own limits.
+     *
+     * @return int[] Imagick resource type => the limit before
+     */
+    protected static function set_imagick_limits(): array {
+        $previous = [];
+        foreach (self::imagick_limits() as $name => $value) {
             // Older Imagick builds lack some of these constants.
             if (!defined('\Imagick::' . $name)) {
                 continue;
             }
+            $type = constant('\Imagick::' . $name);
             try {
-                \Imagick::setResourceLimit(constant('\Imagick::' . $name), $value);
+                $before = \Imagick::getResourceLimit($type);
+                \Imagick::setResourceLimit($type, $value);
+                $previous[$type] = (int) $before;
             } catch (\Throwable $e) {
                 // A limit the linked ImageMagick does not support is not fatal.
                 continue;
             }
         }
+        return $previous;
+    }
+
+    /**
+     * Put back the ImageMagick limits that set_imagick_limits() replaced.
+     *
+     * @param int[] $previous Imagick resource type => limit
+     */
+    protected static function restore_imagick_limits(array $previous): void {
+        foreach ($previous as $type => $value) {
+            try {
+                \Imagick::setResourceLimit($type, $value);
+            } catch (\Throwable $e) {
+                continue;
+            }
+        }
+    }
+
+    /**
+     * Whether this GD build can write WebP.
+     *
+     * @return bool
+     */
+    protected static function gd_can_write_webp(): bool {
+        return function_exists('imagewebp');
     }
 
     /**
@@ -509,6 +560,11 @@ class process_images extends \core\task\scheduled_task {
      * @return string|null encoded image content, or null on failure
      */
     protected function optimize_with_gd(string $content, string $format, int $maxwidth, int $maxheight, int $quality): ?string {
+        if ($format === 'webp' && !static::gd_can_write_webp()) {
+            // This GD build cannot write WebP: leave the file as it is rather
+            // than store another format under the image/webp mimetype.
+            return null;
+        }
         $image = @imagecreatefromstring($content);
         if ($image === false) {
             return null;
@@ -530,7 +586,7 @@ class process_images extends \core\task\scheduled_task {
 
         ob_start();
 
-        if ($format === 'webp' && function_exists('imagewebp')) {
+        if ($format === 'webp') {
             $success = imagewebp($image, null, $quality);
         } else if ($format === 'png') {
             $success = imagepng($image, null, (int) round((100 - $quality) / 100 * 9));

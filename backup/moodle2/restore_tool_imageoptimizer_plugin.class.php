@@ -33,6 +33,9 @@ require_once($CFG->dirroot . '/backup/moodle2/restore_tool_plugin.class.php');
  * course opts the target out too, and restoring a backup without the flag (an older backup, or
  * one from a site without this plugin) leaves the target's own setting as it is. Keeping
  * originals is the safe side: optimizing cannot be undone, skipping it can.
+ *
+ * The opt-out is applied only when the user running the restore holds
+ * tool/imageoptimizer:manageoptout in the target course, the same capability course.php checks.
  */
 class restore_tool_imageoptimizer_plugin extends restore_tool_plugin {
     /**
@@ -60,8 +63,16 @@ class restore_tool_imageoptimizer_plugin extends restore_tool_plugin {
      */
     public function process_tool_imageoptimizer_optout($data) {
         $data = (object) $data;
-        if (!empty($data->optout)) {
-            \tool_imageoptimizer\course_optout::set_opted_out((int) $this->task->get_courseid(), true);
+        if (empty($data->optout)) {
+            return;
         }
+        // Only someone who may opt the target course out can bring an opt-out in
+        // with a restore or an import: the capability decides, as on course.php.
+        $courseid = (int) $this->task->get_courseid();
+        $context = \context_course::instance($courseid);
+        if (!has_capability('tool/imageoptimizer:manageoptout', $context, $this->task->get_userid())) {
+            return;
+        }
+        \tool_imageoptimizer\course_optout::set_opted_out($courseid, true);
     }
 }

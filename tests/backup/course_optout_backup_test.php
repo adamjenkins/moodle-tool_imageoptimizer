@@ -125,6 +125,30 @@ final class course_optout_backup_test extends \advanced_testcase {
     }
 
     /**
+     * An import by a teacher who may not manage the opt-out leaves the target course opted in.
+     */
+    public function test_import_without_capability_does_not_opt_out(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $source = $this->make_course();
+        $target = $this->make_course();
+        course_optout::set_opted_out((int) $source->id, true);
+        $backupid = $this->backup((int) $source->id, \backup::MODE_IMPORT);
+
+        $teacher = $this->getDataGenerator()->create_and_enrol($target, 'editingteacher');
+        $roleid = $DB->get_field('role', 'id', ['shortname' => 'editingteacher']);
+        $targetcontext = \context_course::instance($target->id);
+        assign_capability('tool/imageoptimizer:manageoptout', CAP_PROHIBIT, $roleid, $targetcontext->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->setUser($teacher);
+
+        $this->restore($backupid, (int) $target->id, \backup::TARGET_EXISTING_ADDING, \backup::MODE_IMPORT);
+
+        $this->assertFalse(course_optout::is_opted_out((int) $target->id));
+    }
+
+    /**
      * A course that is not opted out restores and imports as before: nothing is written, and an
      * opted-out target stays opted out (a restore never turns the opt-out off).
      */

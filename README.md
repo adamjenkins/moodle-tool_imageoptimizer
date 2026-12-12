@@ -75,12 +75,16 @@ Site administration → Plugins → Admin tools → Image optimizer:
 
 Users with the `tool/imageoptimizer:manageoptout` capability (editing teachers
 and managers by default) get an *Image optimization* entry in the course
-menu. Ticking "Do not optimize the images of this course" excludes every file
+menu, also while optimization is still switched off, so a course can opt out
+before the first run. Ticking "Do not optimize the images of this course" excludes every file
 of the course and of its activities from the scheduled task, for example in a
 course about image formats. Unticking it makes the files eligible again.
 Files that were optimized before the opt-out are **not** restored, since no
 backup is kept. If the administrator turns off "Allow courses to opt out",
-existing opt-outs are ignored.
+existing opt-outs are ignored. Each change of a course's opt-out is logged in
+the course log ("Course image optimization opt-out updated"). The capability
+carries the data-loss risk flag, because opting back in lets the next run
+replace the course's original images.
 
 The opt-out is on by default, so after upgrading any editing teacher can opt
 their course out. Turn off "Allow courses to opt out" if you want every course
@@ -88,7 +92,9 @@ optimized.
 
 The opt-out travels with the course. Restoring a backup of an opted-out course,
 copying it, or importing its activities into another course opts that course
-out too. A restore only ever turns the opt-out on. Backups made before 1.2.0, or
+out too, when the user running the restore or import holds
+`tool/imageoptimizer:manageoptout` in that course. A restore only ever turns the
+opt-out on. Backups made before 1.2.0, or
 on a site without this plugin, restore as before, and a site without this plugin
 ignores the opt-out in a backup.
 

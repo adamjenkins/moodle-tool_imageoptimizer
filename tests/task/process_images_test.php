@@ -816,4 +816,152 @@ final class process_images_test extends \advanced_testcase {
         delete_course($course, false);
         $this->assertFalse($DB->record_exists('tool_imageoptimizer_course', ['courseid' => $course->id]));
     }
+
+    /**
+     * A draft copy made while a teacher edits a form is never optimized, so saving the form
+     * cannot write an optimized copy over the original of an opted-out course.
+     */
+    public function test_execute_skips_draft_copies(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        set_config('minsizekb', 1, 'tool_imageoptimizer');
+        set_config('maxwidth', 1920, 'tool_imageoptimizer');
+        set_config('maxheight', 1080, 'tool_imageoptimizer');
+        set_config('targetformat', 'jpeg', 'tool_imageoptimizer');
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['summary' => '']);
+        $page = $generator->create_module('page', ['course' => $course->id]);
+        $context = \context_module::instance($page->cmid);
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $this->setUser($teacher);
+
+        $fs = get_file_storage();
+        $original = $fs->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'mod_page',
+            'filearea'  => 'content',
+            'itemid'    => 0,
+            'filepath'  => '/',
+            'filename'  => 'scan.png',
+        ], $this->make_png(2000, 1500));
+        \tool_imageoptimizer\course_optout::set_opted_out((int) $course->id, true);
+
+        // The teacher opens the page's edit form: its files are copied into a draft area.
+        $draftitemid = 0;
+        file_prepare_draft_area($draftitemid, $context->id, 'mod_page', 'content', 0);
+        $usercontext = \context_user::instance($teacher->id);
+        $draft = $fs->get_file($usercontext->id, 'user', 'draft', $draftitemid, '/', 'scan.png');
+        $this->assertNotFalse($draft);
+
+        // Cron runs while the form is open, then the teacher saves it.
+        (new process_images())->execute();
+        $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $draft->get_pathnamehash()]));
+        file_save_draft_area_files($draftitemid, $context->id, 'mod_page', 'content', 0);
+
+        $after = $fs->get_file($context->id, 'mod_page', 'content', 0, '/', 'scan.png');
+        $this->assertSame($original->get_contenthash(), $after->get_contenthash());
+        $this->assertSame('image/png', $after->get_mimetype());
+    }
+
+    /**
+     * A GD build that cannot write WebP leaves the file alone instead of writing JPEG bytes
+     * that would be stored under the image/webp mimetype.
+     */
+    public function test_optimize_with_gd_without_webp_support_returns_null(): void {
+        $task = new class extends process_images {
+            /**
+             * Pretend this GD build has no WebP writer.
+             *
+             * @return bool
+             */
+            protected static function gd_can_write_webp(): bool {
+                return false;
+            }
+        };
+        $result = $this->call_protected($task, 'optimize_with_gd', [$this->make_png(800, 600), 'webp', 400, 300, 80]);
+        $this->assertNull($result);
+    }
+
+    /**
+     * The ImageMagick limits are put back after each image, and no time limit is set.
+     */
+    public function test_optimize_with_imagick_restores_resource_limits(): void {
+        if (!class_exists('Imagick')) {
+            $this->markTestSkipped('The Imagick extension is not installed.');
+        }
+        $this->assertArrayNotHasKey('RESOURCETYPE_TIME', process_images::imagick_limits());
+
+        $area = \Imagick::RESOURCETYPE_AREA;
+        $original = \Imagick::getResourceLimit($area);
+        $before = 123456789;
+        \Imagick::setResourceLimit($area, $before);
+        try {
+            $args = [$this->make_png(800, 600), 'jpeg', 400, 300, 80, 'png'];
+            $this->call_protected(new process_images(), 'optimize_with_imagick', $args);
+            $this->assertEquals($before, \Imagick::getResourceLimit($area));
+        } finally {
+            \Imagick::setResourceLimit($area, $original);
+        }
+    }
+
+    /**
+     * The course navigation offers the opt-out page to those who may use it, also while
+     * optimization is switched off, and to nobody when opt-outs are not allowed.
+     */
+    public function test_course_navigation_link(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/admin/tool/imageoptimizer/lib.php');
+        $this->resetAfterTest();
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['summary' => '']);
+        $context = \context_course::instance($course->id);
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $student = $generator->create_and_enrol($course, 'student');
+
+        $haslink = function (\stdClass $user) use ($course, $context): bool {
+            $this->setUser($user);
+            $node = \navigation_node::create('root');
+            tool_imageoptimizer_extend_navigation_course($node, $course, $context);
+            return $node->find('tool_imageoptimizer', \navigation_node::TYPE_SETTING) !== false;
+        };
+
+        set_config('enabled', 0, 'tool_imageoptimizer');
+        $this->assertTrue($haslink($teacher));
+        $this->assertFalse($haslink($student));
+
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        $this->assertTrue($haslink($teacher));
+
+        set_config('allowcourseoptout', 0, 'tool_imageoptimizer');
+        $this->assertFalse($haslink($teacher));
+    }
+
+    /**
+     * Changing a course's opt-out is logged; setting the same value again is not.
+     */
+    public function test_set_opted_out_triggers_event_on_change(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $sink = $this->redirectEvents();
+
+        \tool_imageoptimizer\course_optout::set_opted_out((int) $course->id, true);
+        \tool_imageoptimizer\course_optout::set_opted_out((int) $course->id, true);
+        \tool_imageoptimizer\course_optout::set_opted_out((int) $course->id, false);
+        \tool_imageoptimizer\course_optout::set_opted_out((int) $course->id, false);
+
+        $events = array_values(array_filter(
+            $sink->get_events(),
+            fn($e) => $e instanceof \tool_imageoptimizer\event\course_optout_updated
+        ));
+        $sink->close();
+        $this->assertCount(2, $events);
+        $this->assertTrue($events[0]->other['optout']);
+        $this->assertFalse($events[1]->other['optout']);
+        $this->assertEquals(\context_course::instance($course->id), $events[0]->get_context());
+        $this->assertStringContainsString('out of', $events[0]->get_description());
+    }
 }

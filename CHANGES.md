@@ -14,7 +14,21 @@
   or importing its activities into another course opts the new or receiving course out too.
   A restore only ever turns the opt-out on. A backup made before this release, or on a site
   without this plugin, restores as before, and a site without this plugin ignores the opt-out
-  in a backup.
+  in a backup. The opt-out is brought in only when the user running the restore or import
+  may manage it in that course.
+- The opt-out page is offered while optimization is still switched off, so a course can opt
+  out before the first run. Changes of a course's opt-out are logged in the course log, and
+  the new capability carries the data-loss risk flag.
+- Fixed: images in a teacher's draft area (the temporary copies made while an edit form is
+  open) are no longer optimized. Saving the form wrote the optimized copy back over the real
+  file, which undid a course's opt-out and could leave a file labelled with its old type
+  (for example a PNG name and type holding JPEG data). This also affected 1.1.5.
+- Fixed: on a site without Imagick, whose GD cannot write WebP, the WebP target format left
+  JPEG data labelled as WebP. Such files are now left unchanged.
+- ImageMagick no longer gets a time limit, which older ImageMagick releases applied to the
+  whole cron process, and the resource limits are put back after each image.
+- The "Enable image optimization" setting now says that originals are replaced and no copy
+  is kept.
 
 ## v1.1.5
 

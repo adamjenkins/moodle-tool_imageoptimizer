@@ -16,12 +16,38 @@ All notable changes to `tool_imageoptimizer` are documented here.
 - Backup and restore of the opt-out (`backup/moodle2/`): the flag is written to the course and
   to each activity of an opted-out course. Restoring, copying or importing opts the target course
   out, and never opts a course back in. Backups without the flag restore unchanged.
+- Event `\tool_imageoptimizer\event\course_optout_updated`, triggered by
+  `course_optout::set_opted_out()` when a course's opt-out actually changes.
 - Tests: `tests/backup/course_optout_backup_test.php` (a restore into a new course, an import into
-  an existing course, a course that is not opted out, a backup without the flag).
+  an existing course, an import by a user without the capability, a course that is not opted out,
+  a backup without the flag); in `tests/task/process_images_test.php` draft copies, GD without
+  WebP, Imagick limits restored, the navigation link and the event; Behat
+  `tests/behat/course_optout.feature` for the opt-out page.
 
 ### Changed
 
 - GitHub Actions: `actions/checkout` and `actions/upload-artifact` v4 to v7 (#2, Badatos).
+- Restore and import bring the opt-out in only when the restoring user holds
+  `tool/imageoptimizer:manageoptout` in the target course.
+- `course.php` never handles the form while opt-outs are disallowed (it showed "Changes saved"
+  without saving), and the page and its navigation link are available while optimization is
+  switched off.
+- `tool/imageoptimizer:manageoptout` carries `RISK_DATALOSS`; `$plugin->version` 2026121201 so the
+  capability definition is updated.
+- `set_imagick_limits()` no longer sets `RESOURCETYPE_TIME` (older ImageMagick releases measured it
+  across the process and ended it with a fatal error) and returns the previous limits, which
+  `restore_imagick_limits()` puts back after each image.
+- `settings:enabled_desc` warns that originals are replaced and no copy is kept.
+- `.camp/listing.yml` describes the course opt-out.
+
+### Fixed
+
+- The task skips `user`/`draft` files. An optimized draft copy was saved back over the real file
+  by `file_save_draft_area_files()`, which bypassed a course's opt-out and, because
+  `stored_file::replace_file_with()` keeps the old mimetype, could store JPEG or WebP data under
+  the old type. Present since before 1.2.0.
+- `optimize_with_gd()` returns null when the WebP target is chosen and GD cannot write WebP,
+  instead of writing JPEG bytes stored as `image/webp`.
 
 ## [1.1.5] - 2026-11-10
 

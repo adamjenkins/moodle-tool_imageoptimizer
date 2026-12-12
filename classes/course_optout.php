@@ -61,16 +61,23 @@ class course_optout {
         global $DB;
         $record = $DB->get_record(self::TABLE, ['courseid' => $courseid]);
         if ($record) {
+            if ((bool) $record->optout === $optout) {
+                return;
+            }
             $record->optout = (int) $optout;
             $record->timemodified = time();
             $DB->update_record(self::TABLE, $record);
+            $recordid = (int) $record->id;
         } else if ($optout) {
-            $DB->insert_record(self::TABLE, (object) [
+            $recordid = (int) $DB->insert_record(self::TABLE, (object) [
                 'courseid' => $courseid,
                 'optout' => 1,
                 'timemodified' => time(),
             ]);
+        } else {
+            return;
         }
+        \tool_imageoptimizer\event\course_optout_updated::create_for_course($courseid, $recordid, $optout)->trigger();
     }
 
     /**

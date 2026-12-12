@@ -40,25 +40,30 @@ $PAGE->set_pagelayout('incourse');
 $PAGE->set_title(get_string('nav:course', 'tool_imageoptimizer'));
 $PAGE->set_heading(format_string($course->fullname, true, ['context' => $context]));
 
+if (!course_optout::is_allowed()) {
+    // Opt-outs are switched off: show why, and never process the form.
+    echo $OUTPUT->header();
+    echo $OUTPUT->heading(get_string('nav:course', 'tool_imageoptimizer'));
+    echo $OUTPUT->notification(get_string('course:notallowed', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_INFO);
+    echo $OUTPUT->footer();
+    exit;
+}
+
 $form = new \tool_imageoptimizer\form\course_optout($url);
 if ($form->is_cancelled()) {
     redirect(new moodle_url('/course/view.php', ['id' => $courseid]));
 } else if ($data = $form->get_data()) {
-    if (course_optout::is_allowed()) {
-        course_optout::set_opted_out($courseid, !empty($data->optout));
-    }
+    course_optout::set_opted_out($courseid, !empty($data->optout));
     redirect($url, get_string('changessaved'), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
 echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('nav:course', 'tool_imageoptimizer'));
 if (!get_config('tool_imageoptimizer', 'enabled')) {
+    // The choice is kept and applies once the administrator switches optimization on.
     echo $OUTPUT->notification(get_string('course:disabled', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_INFO);
-} else if (!course_optout::is_allowed()) {
-    echo $OUTPUT->notification(get_string('course:notallowed', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_INFO);
-} else {
-    echo html_writer::tag('p', get_string('course:intro', 'tool_imageoptimizer'));
-    $form->set_data(['optout' => (int) course_optout::is_opted_out($courseid)]);
-    $form->display();
 }
+echo html_writer::tag('p', get_string('course:intro', 'tool_imageoptimizer'));
+$form->set_data(['optout' => (int) course_optout::is_opted_out($courseid)]);
+$form->display();
 echo $OUTPUT->footer();

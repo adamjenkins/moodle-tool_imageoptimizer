@@ -31,9 +31,10 @@
  * @param context_course $context
  */
 function tool_imageoptimizer_extend_navigation_course($navigation, $course, $context) {
+    // Shown while optimization is still switched off too, so a teacher can opt
+    // out before the first run after the administrator switches it on.
     if (
-        !get_config('tool_imageoptimizer', 'enabled')
-        || !\tool_imageoptimizer\course_optout::is_allowed()
+        !\tool_imageoptimizer\course_optout::is_allowed()
         || !has_capability('tool/imageoptimizer:manageoptout', $context)
     ) {
         return;
