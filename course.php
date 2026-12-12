@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Course page where teachers opt their course out of image optimization.
+ * Course page for image optimization settings and report.
  *
  * @package    tool_imageoptimizer
  * @copyright  2026 Olivier Bado-Faustin
@@ -26,6 +26,9 @@
 require_once(__DIR__ . '/../../../config.php');
 
 use tool_imageoptimizer\course_optout;
+use tool_imageoptimizer\course_report;
+use tool_imageoptimizer\output\report_table;
+use tool_imageoptimizer\report;
 
 $courseid = required_param('id', PARAM_INT);
 $course = get_course($courseid);
@@ -40,21 +43,32 @@ $PAGE->set_pagelayout('incourse');
 $PAGE->set_title(get_string('nav:course', 'tool_imageoptimizer'));
 $PAGE->set_heading(format_string($course->fullname, true, ['context' => $context]));
 
-if (!course_optout::is_allowed()) {
-    // Opt-outs are switched off: show why, and never process the form.
-    echo $OUTPUT->header();
-    echo $OUTPUT->heading(get_string('nav:course', 'tool_imageoptimizer'));
-    echo $OUTPUT->notification(get_string('course:notallowed', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_INFO);
-    echo $OUTPUT->footer();
+$download = optional_param('download', '', PARAM_ALPHA);
+if ($download === 'csv') {
+    if (!course_report::is_allowed()) {
+        throw new moodle_exception('course:reportdisabled', 'tool_imageoptimizer');
+    }
+    \core\dataformat::download_data(
+        'course-image-optimizations',
+        'csv',
+        report::get_export_columns(),
+        course_report::get_optimized_files($context),
+        [report::class, 'format_export_row']
+    );
     exit;
+} else if ($download !== '') {
+    throw new invalid_parameter_exception('Unsupported download format');
 }
 
-$form = new \tool_imageoptimizer\form\course_optout($url);
-if ($form->is_cancelled()) {
-    redirect(new moodle_url('/course/view.php', ['id' => $courseid]));
-} else if ($data = $form->get_data()) {
-    course_optout::set_opted_out($courseid, !empty($data->optout));
-    redirect($url, get_string('changessaved'), null, \core\output\notification::NOTIFY_SUCCESS);
+$form = null;
+if (course_optout::is_allowed()) {
+    $form = new \tool_imageoptimizer\form\course_optout($url);
+    if ($form->is_cancelled()) {
+        redirect(new moodle_url('/course/view.php', ['id' => $courseid]));
+    } else if ($data = $form->get_data()) {
+        course_optout::set_opted_out($courseid, !empty($data->optout));
+        redirect($url, get_string('changessaved'), null, \core\output\notification::NOTIFY_SUCCESS);
+    }
 }
 
 echo $OUTPUT->header();
@@ -63,7 +77,24 @@ if (!get_config('tool_imageoptimizer', 'enabled')) {
     // The choice is kept and applies once the administrator switches optimization on.
     echo $OUTPUT->notification(get_string('course:disabled', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_INFO);
 }
-echo html_writer::tag('p', get_string('course:intro', 'tool_imageoptimizer'));
-$form->set_data(['optout' => (int) course_optout::is_opted_out($courseid)]);
-$form->display();
+if ($form) {
+    echo html_writer::tag('p', get_string('course:intro', 'tool_imageoptimizer'));
+    $form->set_data(['optout' => (int) course_optout::is_opted_out($courseid)]);
+    $form->display();
+} else {
+    echo $OUTPUT->notification(get_string('course:notallowed', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_INFO);
+}
+
+if (course_report::is_allowed()) {
+    $coursereport = course_report::get_report($context);
+    echo $OUTPUT->heading(get_string('course:report', 'tool_imageoptimizer'), 3, 'mt-3');
+    echo html_writer::tag('p', get_string('course:reportvisibility', 'tool_imageoptimizer'));
+    $downloadurl = new moodle_url($url, ['download' => 'csv']);
+    echo html_writer::tag('p', html_writer::link($downloadurl, get_string('report:downloadcsv', 'tool_imageoptimizer')));
+    echo report_table::summary($coursereport);
+    echo $OUTPUT->heading(get_string('report:topsavings', 'tool_imageoptimizer'), 3, 'mt-3');
+    echo report_table::files($coursereport->topsavings);
+    echo $OUTPUT->heading(get_string('report:recent', 'tool_imageoptimizer'), 3, 'mt-3');
+    echo report_table::files($coursereport->recent);
+}
 echo $OUTPUT->footer();

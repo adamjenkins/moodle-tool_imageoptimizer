@@ -99,4 +99,11 @@ if ($hassiteconfig) {
         get_string('settings:allowcourseoptout_desc', 'tool_imageoptimizer'),
         1
     ));
+
+    $settings->add(new admin_setting_configcheckbox(
+        'tool_imageoptimizer/allowcoursereport',
+        get_string('settings:allowcoursereport', 'tool_imageoptimizer'),
+        get_string('settings:allowcoursereport_desc', 'tool_imageoptimizer'),
+        1
+    ));
 }

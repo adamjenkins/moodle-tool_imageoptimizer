@@ -58,28 +58,13 @@ $settingsurl = new moodle_url('/admin/settings.php', ['section' => 'tool_imageop
 echo html_writer::tag('p', html_writer::link($settingsurl, get_string('report:settings', 'tool_imageoptimizer')));
 $downloadurl = new moodle_url('/admin/tool/imageoptimizer/report.php', ['download' => 'csv']);
 echo html_writer::tag('p', html_writer::link($downloadurl, get_string('report:downloadcsv', 'tool_imageoptimizer')));
+$imagickstatus = class_exists('Imagick') ? 'report:imagickavailable' : 'report:imagickmissing';
+$imagickmessage = get_string($imagickstatus, 'tool_imageoptimizer') . ' ' .
+    get_string('report:imagicktaskphp', 'tool_imageoptimizer');
+echo $OUTPUT->notification($imagickmessage, \core\output\notification::NOTIFY_INFO);
 echo $OUTPUT->notification(get_string('report:retention', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_INFO);
 
-$table = new html_table();
-$table->head = [
-    get_string('report:metric', 'tool_imageoptimizer'),
-    get_string('report:value', 'tool_imageoptimizer'),
-];
-$table->data = [
-    [
-        get_string('report:filestracked', 'tool_imageoptimizer'),
-        (int) $summary->filestracked,
-    ],
-    [
-        get_string('report:filesoptimized', 'tool_imageoptimizer'),
-        (int) $summary->filesoptimized,
-    ],
-    [
-        get_string('report:savedspace', 'tool_imageoptimizer'),
-        display_size((int) $summary->savedbytes),
-    ],
-];
-echo html_writer::table($table);
+echo \tool_imageoptimizer\output\report_table::summary($summary);
 
 $sections = [
     [get_string('report:topsavings', 'tool_imageoptimizer'), \tool_imageoptimizer\report::get_top_savings()],
@@ -87,34 +72,7 @@ $sections = [
 ];
 foreach ($sections as [$heading, $files]) {
     echo $OUTPUT->heading($heading, 3, 'mt-3');
-    if (!$files) {
-        echo html_writer::tag('p', get_string('report:nooptimizations', 'tool_imageoptimizer'));
-        continue;
-    }
-    $table = new html_table();
-    $table->head = [
-        get_string('report:filename', 'tool_imageoptimizer'),
-        get_string('report:context', 'tool_imageoptimizer'),
-        get_string('report:originalsize', 'tool_imageoptimizer'),
-        get_string('report:optimizedsize', 'tool_imageoptimizer'),
-        get_string('report:savedspace', 'tool_imageoptimizer'),
-        get_string('report:processed', 'tool_imageoptimizer'),
-    ];
-    foreach ($files as $file) {
-        $contexturl = \tool_imageoptimizer\report::get_context_url($file);
-        $contextlink = $contexturl
-            ? html_writer::link($contexturl, get_string('report:viewcontext', 'tool_imageoptimizer'))
-            : get_string('report:contextunavailable', 'tool_imageoptimizer');
-        $table->data[] = [
-            s($file->filename),
-            $contextlink,
-            display_size((int) $file->originalsize),
-            display_size((int) $file->optimizedsize),
-            display_size((int) $file->savedbytes),
-            userdate($file->timeprocessed),
-        ];
-    }
-    echo html_writer::table($table);
+    echo \tool_imageoptimizer\output\report_table::files($files);
 }
 
 echo $OUTPUT->footer();

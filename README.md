@@ -114,6 +114,22 @@ automatically. Files examined but not reduced are excluded from the lists and
 CSV; technical errors are logged by the scheduled task, not recorded in the
 report.
 
+Teachers and managers with `tool/imageoptimizer:manageoptout` can view a report
+and download a CSV from the course's **Image optimization** page, even when
+course opt-outs are disabled. Administrators can disable the course report and
+its CSV using **Enable course reports** in the plugin settings; it is enabled by
+default. The course report includes only files in that
+course and its activities that Moodle's file browser allows the current user to
+read. Some file areas are not supported by the file browser and are excluded;
+assignment submissions also respect separate-group restrictions. The totals and
+CSV therefore reflect only visible files and may differ between users.
+
+The report also indicates whether Imagick is available to the web server's PHP
+process. The scheduled task may use a different PHP environment, so check that
+environment separately. Imagick uses Lanczos resizing, which can improve image
+quality, and may support WebP encoding when GD does not; results depend on the
+installed libraries.
+
 ## Requirements
 
 - Moodle 5.0+ (`$plugin->requires = 2025041400`), supported up to 5.3

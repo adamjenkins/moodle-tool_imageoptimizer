@@ -53,12 +53,23 @@ final class report_test extends \advanced_testcase {
             'filearea' => 'test',
             'itemid' => 0,
             'userid' => null,
-            'filename' => "image{$index}.jpg",
+            'filename' => $file ? $file->get_filename() : "image{$index}.jpg",
             'mimetype' => 'image/jpeg',
             'originalsize' => $originalsize,
             'optimizedsize' => $optimizedsize,
             'timeprocessed' => time(),
         ]);
+    }
+
+    public function test_course_report_setting_defaults_to_enabled(): void {
+        $this->resetAfterTest();
+
+        unset_config('allowcoursereport', 'tool_imageoptimizer');
+        $this->assertTrue(course_report::is_allowed());
+        set_config('allowcoursereport', 0, 'tool_imageoptimizer');
+        $this->assertFalse(course_report::is_allowed());
+        set_config('allowcoursereport', 1, 'tool_imageoptimizer');
+        $this->assertTrue(course_report::is_allowed());
     }
 
     public function test_get_summary_with_no_tracked_files(): void {
@@ -217,5 +228,169 @@ final class report_test extends \advanced_testcase {
             new \moodle_url('/mod/page/view.php', ['id' => $page->cmid]),
             report::get_context_url($tracking)
         );
+    }
+
+    public function test_course_report_only_includes_readable_files_in_course(): void {
+        $this->resetAfterTest();
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $othercourse = $generator->create_course();
+        $teacher = $generator->create_user();
+        $generator->enrol_user($teacher->id, $course->id, 'editingteacher');
+        $page = $generator->create_module('page', ['course' => $course->id]);
+        $otherpage = $generator->create_module('page', ['course' => $othercourse->id]);
+        $hiddenpage = $generator->create_module('page', ['course' => $course->id, 'visible' => 0]);
+
+        $fs = get_file_storage();
+        foreach ([$page, $otherpage, $hiddenpage] as $index => $activity) {
+            $file = $fs->create_file_from_string([
+                'contextid' => \context_module::instance($activity->cmid)->id,
+                'component' => 'mod_page',
+                'filearea' => 'intro',
+                'itemid' => 0,
+                'filepath' => '/',
+                'filename' => "photo{$index}.jpg",
+            ], 'image contents');
+            $this->create_tracking_record($index + 1, 1000, 100, $file);
+        }
+        $unsupported = $fs->create_file_from_string([
+            'contextid' => \context_module::instance($page->cmid)->id,
+            'component' => 'tool_imageoptimizer_test',
+            'filearea' => 'unknown',
+            'itemid' => 0,
+            'filepath' => '/',
+            'filename' => 'private.jpg',
+        ], 'private image');
+        $this->create_tracking_record(4, 1000, 100, $unsupported);
+
+        $this->setUser($teacher);
+        $context = \context_course::instance($course->id);
+        $result = course_report::get_report($context);
+        // Editing teachers can view their own course's hidden activities.
+        $this->assertSame(2, $result->filestracked);
+        $this->assertSame(2, $result->filesoptimized);
+        $this->assertSame(1800, $result->savedbytes);
+        $this->assertEqualsCanonicalizing(['photo0.jpg', 'photo2.jpg'], array_column($result->topsavings, 'filename'));
+        $this->assertCount(2, iterator_to_array(course_report::get_optimized_files($context), false));
+    }
+
+    public function test_course_report_limits_and_orders_lists_but_exports_all_reductions(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $teacher = $generator->create_user();
+        $generator->enrol_user($teacher->id, $course->id, 'editingteacher');
+        $page = $generator->create_module('page', ['course' => $course->id]);
+        $context = \context_module::instance($page->cmid);
+
+        for ($i = 1; $i <= 8; $i++) {
+            $file = get_file_storage()->create_file_from_string([
+                'contextid' => $context->id,
+                'component' => 'mod_page',
+                'filearea' => 'intro',
+                'itemid' => 0,
+                'filepath' => '/',
+                'filename' => "photo{$i}.jpg",
+            ], 'image contents');
+            $this->create_tracking_record($i, 1000, $i === 8 ? 1000 : 1000 - $i * 10, $file);
+            $DB->set_field(
+                'tool_imageoptimizer_files',
+                'timeprocessed',
+                1000 + (8 - $i),
+                ['pathnamehash' => $file->get_pathnamehash()]
+            );
+        }
+
+        $this->setUser($teacher);
+        $coursecontext = \context_course::instance($course->id);
+        $result = course_report::get_report($coursecontext);
+        $this->assertSame(8, $result->filestracked);
+        $this->assertSame(7, $result->filesoptimized);
+        $this->assertSame(280, $result->savedbytes);
+        $this->assertSame(
+            ['photo7.jpg', 'photo6.jpg', 'photo5.jpg', 'photo4.jpg', 'photo3.jpg'],
+            array_column($result->topsavings, 'filename')
+        );
+        $this->assertSame(
+            ['photo1.jpg', 'photo2.jpg', 'photo3.jpg', 'photo4.jpg', 'photo5.jpg'],
+            array_column($result->recent, 'filename')
+        );
+        $this->assertCount(7, iterator_to_array(course_report::get_optimized_files($coursecontext), false));
+    }
+
+    public function test_course_report_respects_assignment_separate_groups(): void {
+        global $CFG, $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        require_once($CFG->dirroot . '/mod/assign/locallib.php');
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]);
+        $teacher = $generator->create_user();
+        $student1 = $generator->create_user();
+        $student2 = $generator->create_user();
+        $generator->enrol_user($teacher->id, $course->id, 'editingteacher');
+        $generator->enrol_user($student1->id, $course->id, 'student');
+        $generator->enrol_user($student2->id, $course->id, 'student');
+        $group1 = $generator->create_group(['courseid' => $course->id]);
+        $group2 = $generator->create_group(['courseid' => $course->id]);
+        $generator->create_group_member(['groupid' => $group1->id, 'userid' => $teacher->id]);
+        $generator->create_group_member(['groupid' => $group1->id, 'userid' => $student1->id]);
+        $generator->create_group_member(['groupid' => $group2->id, 'userid' => $student2->id]);
+
+        $activity = $generator->create_module('assign', ['course' => $course->id]);
+        $context = \context_module::instance($activity->cmid);
+        $cm = get_coursemodule_from_id('assign', $activity->cmid, $course->id, false, MUST_EXIST);
+        $assignment = new \assign($context, $cm, $course);
+        $assignment->get_submission_plugin_by_type('file')->set_config('enabled', 1);
+        $roleid = $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        assign_capability('moodle/site:accessallgroups', CAP_PROHIBIT, $roleid, $context->id, true);
+
+        foreach ([$student1, $student2] as $index => $student) {
+            $submission = $assignment->get_user_submission($student->id, true);
+            $file = get_file_storage()->create_file_from_string([
+                'contextid' => $context->id,
+                'component' => 'assignsubmission_file',
+                'filearea' => 'submission_files',
+                'itemid' => $submission->id,
+                'filepath' => '/',
+                'filename' => "submission{$index}.jpg",
+                'userid' => $student->id,
+            ], 'image contents');
+            $this->create_tracking_record($index + 1, 1000, 100, $file);
+        }
+
+        $this->setUser($teacher);
+        $coursecontext = \context_course::instance($course->id);
+        $result = course_report::get_report($coursecontext);
+        $this->assertSame(1, $result->filestracked);
+        $this->assertSame(1, $result->filesoptimized);
+        $this->assertSame(900, $result->savedbytes);
+        $this->assertSame(['submission0.jpg'], array_column($result->topsavings, 'filename'));
+        $export = iterator_to_array(course_report::get_optimized_files($coursecontext), false);
+        $this->assertSame(['submission0.jpg'], array_column($export, 'filename'));
+
+        assign_capability('moodle/site:accessallgroups', CAP_ALLOW, $roleid, $context->id, true);
+        $result = course_report::get_report($coursecontext);
+        $this->assertSame(2, $result->filesoptimized);
+        $this->assertCount(2, iterator_to_array(course_report::get_optimized_files($coursecontext), false));
+    }
+
+    public function test_report_table_escapes_file_names(): void {
+        $file = (object) [
+            'filename' => '<script>alert(1)</script>.jpg',
+            'fileid' => null,
+            'originalsize' => 1000,
+            'optimizedsize' => 100,
+            'savedbytes' => 900,
+            'timeprocessed' => 1000,
+        ];
+
+        $html = \tool_imageoptimizer\output\report_table::files([$file]);
+        $this->assertStringNotContainsString('<script>', $html);
+        $this->assertStringContainsString('&lt;script&gt;', $html);
     }
 }

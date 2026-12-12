@@ -1,9 +1,12 @@
 # Changes
 
-## Unreleased
+## v1.2.1
 
 - Add an administrator report under Reports, showing processed files, space saved,
   the five largest savings, the five most recent optimizations, and a CSV export.
+- Show Imagick availability and an installation suggestion in the report.
+- Add a course-level report and CSV for teachers, limited to accessible files and
+  enabled by default with an administrator setting to turn them off.
 
 ## v1.2.0
 

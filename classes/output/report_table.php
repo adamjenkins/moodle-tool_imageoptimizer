@@ -1,0 +1,86 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Shared rendering for optimization report tables.
+ *
+ * @package    tool_imageoptimizer
+ * @copyright  2026 Olivier Bado-Faustin
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+namespace tool_imageoptimizer\output;
+
+/**
+ * Renders report summaries and file lists.
+ */
+class report_table {
+    /**
+     * Render summary totals.
+     *
+     * @param \stdClass $summary Report totals.
+     * @return string
+     */
+    public static function summary(\stdClass $summary): string {
+        $table = new \html_table();
+        $table->head = [
+            get_string('report:metric', 'tool_imageoptimizer'),
+            get_string('report:value', 'tool_imageoptimizer'),
+        ];
+        $table->data = [
+            [get_string('report:filestracked', 'tool_imageoptimizer'), (int) $summary->filestracked],
+            [get_string('report:filesoptimized', 'tool_imageoptimizer'), (int) $summary->filesoptimized],
+            [get_string('report:savedspace', 'tool_imageoptimizer'), display_size((int) $summary->savedbytes)],
+        ];
+        return \html_writer::table($table);
+    }
+
+    /**
+     * Render tracked optimized files.
+     *
+     * @param array $files Optimized file records.
+     * @return string
+     */
+    public static function files(array $files): string {
+        if (!$files) {
+            return \html_writer::tag('p', get_string('report:nooptimizations', 'tool_imageoptimizer'));
+        }
+        $table = new \html_table();
+        $table->head = [
+            get_string('report:filename', 'tool_imageoptimizer'),
+            get_string('report:context', 'tool_imageoptimizer'),
+            get_string('report:originalsize', 'tool_imageoptimizer'),
+            get_string('report:optimizedsize', 'tool_imageoptimizer'),
+            get_string('report:savedspace', 'tool_imageoptimizer'),
+            get_string('report:processed', 'tool_imageoptimizer'),
+        ];
+        foreach ($files as $file) {
+            $contexturl = \tool_imageoptimizer\report::get_context_url($file);
+            $contextlink = $contexturl
+                ? \html_writer::link($contexturl, get_string('report:viewcontext', 'tool_imageoptimizer'))
+                : get_string('report:contextunavailable', 'tool_imageoptimizer');
+            $table->data[] = [
+                s($file->filename),
+                $contextlink,
+                display_size((int) $file->originalsize),
+                display_size((int) $file->optimizedsize),
+                display_size((int) $file->savedbytes),
+                userdate($file->timeprocessed),
+            ];
+        }
+        return \html_writer::table($table);
+    }
+}
