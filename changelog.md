@@ -2,6 +2,27 @@
 
 All notable changes to `tool_imageoptimizer` are documented here.
 
+## [1.2.0] - 2026-12-12
+
+### Added
+
+- Per-course opt-out: `course.php` (Course > Image optimization), `\tool_imageoptimizer\course_optout`,
+  the form `\tool_imageoptimizer\form\course_optout`, the course navigation entry in `lib.php`, the
+  capability `tool/imageoptimizer:manageoptout` (editing teachers and managers), the setting
+  `allowcourseoptout` (on by default), the table `tool_imageoptimizer_course`, and an observer that
+  removes a deleted course's opt-out. The scheduled task skips the files of opted-out courses and
+  their activities. Thanks to Badatos (Olivier Bado-Faustin) for the feature, its tests and the
+  CI updates (#2).
+- Backup and restore of the opt-out (`backup/moodle2/`): the flag is written to the course and
+  to each activity of an opted-out course. Restoring, copying or importing opts the target course
+  out, and never opts a course back in. Backups without the flag restore unchanged.
+- Tests: `tests/backup/course_optout_backup_test.php` (a restore into a new course, an import into
+  an existing course, a course that is not opted out, a backup without the flag).
+
+### Changed
+
+- GitHub Actions: `actions/checkout` and `actions/upload-artifact` v4 to v7 (#2, Badatos).
+
 ## [1.1.5] - 2026-11-10
 
 ### Added

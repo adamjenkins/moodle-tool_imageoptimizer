@@ -2,11 +2,19 @@
 
 ## v1.2.0
 
-- Teachers can now opt their course out of image optimization (Course > Image optimization).
-  The files of an opted-out course and of its activities are left untouched. The new
-  capability `tool/imageoptimizer:manageoptout` controls who can do it, and the new setting
-  "Allow courses to opt out" (on by default) lets the administrator disable the feature.
-  Existing installations are not affected until a teacher opts a course out.
+- Teachers can now opt their course out of image optimization (Course > Image optimization),
+  for example a course about image formats whose original images must stay untouched. The
+  files of an opted-out course and of its activities are left alone. The new capability
+  `tool/imageoptimizer:manageoptout` (editing teachers and managers by default) controls who
+  can do it, and the new setting "Allow courses to opt out" lets the administrator turn the
+  feature off. The setting is on by default, so after upgrading any editing teacher can opt
+  their course out. Nothing changes until one does.
+  Thanks to Badatos (Olivier Bado-Faustin) for the feature, its tests and the CI updates (#2).
+- The opt-out travels with the course: restoring a backup of an opted-out course, copying it,
+  or importing its activities into another course opts the new or receiving course out too.
+  A restore only ever turns the opt-out on. A backup made before this release, or on a site
+  without this plugin, restores as before, and a site without this plugin ignores the opt-out
+  in a backup.
 
 ## v1.1.5
 

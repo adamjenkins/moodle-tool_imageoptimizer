@@ -18,6 +18,7 @@
  * Event observers for tool_imageoptimizer.
  *
  * @package    tool_imageoptimizer
+ * @copyright  2026 Olivier Bado-Faustin
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */

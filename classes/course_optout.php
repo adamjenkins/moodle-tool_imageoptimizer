@@ -20,6 +20,7 @@ namespace tool_imageoptimizer;
  * Per-course opt-out: teachers can exclude the files of their course from optimization.
  *
  * @package    tool_imageoptimizer
+ * @copyright  2026 Olivier Bado-Faustin
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
