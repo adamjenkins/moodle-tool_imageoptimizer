@@ -23,11 +23,22 @@ namespace tool_imageoptimizer;
  *
  * @package    tool_imageoptimizer
  * @copyright  2026 jsAce7
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class component_exclusion {
     /** @var string Name of the setting holding the excluded components. */
     const SETTING = 'excludedcomponents';
+
+    /**
+     * File components of core that are not named after a subsystem, keyed by the
+     * choice that covers them: grade feedback and history files are stored as
+     * "grade" (subsystem "grades"), category descriptions as "coursecat".
+     */
+    const CORE_ALIASES = [
+        'core_grades' => ['grade'],
+        'core_coursecat' => ['coursecat'],
+    ];
 
     /**
      * Split the stored setting value into component names.
@@ -45,7 +56,8 @@ class component_exclusion {
 
     /**
      * The components of this site, for the setting: plugins with their name, and
-     * core subsystems, keyed by component and sorted by label.
+     * core subsystems, keyed by component and sorted by label. The labels are
+     * escaped, since the setting prints them as HTML.
      *
      * @return array<string, string>
      */
@@ -56,12 +68,14 @@ class component_exclusion {
             foreach (array_keys(\core_component::get_plugin_list($type)) as $name) {
                 $component = $type . '_' . $name;
                 $label = $strings->string_exists('pluginname', $component) ? get_string('pluginname', $component) : $component;
-                $choices[$component] = "{$label} ({$component})";
+                $choices[$component] = s("{$label} ({$component})");
             }
         }
-        foreach (array_keys(\core_component::get_core_subsystems()) as $subsystem) {
+        $subsystems = array_keys(\core_component::get_core_subsystems());
+        $subsystems[] = 'coursecat';
+        foreach ($subsystems as $subsystem) {
             $label = get_string('settings:excludedcomponents_subsystem', 'tool_imageoptimizer', $subsystem);
-            $choices['core_' . $subsystem] = "{$label} (core_{$subsystem})";
+            $choices['core_' . $subsystem] = s("{$label} (core_{$subsystem})");
         }
         \core_collator::asort($choices);
         return $choices;
@@ -71,7 +85,8 @@ class component_exclusion {
      * The component values to exclude, as they can appear in the files table.
      *
      * A core subsystem is matched both with and without the "core_" prefix, so
-     * "user" and "core_user" exclude the same files.
+     * "user" and "core_user" exclude the same files, and with the names in
+     * CORE_ALIASES.
      *
      * @return string[]
      */
@@ -85,6 +100,7 @@ class component_exclusion {
             if (str_starts_with($normalised, 'core_')) {
                 $components[] = substr($normalised, strlen('core_'));
             }
+            array_push($components, ...(self::CORE_ALIASES[$normalised] ?? []));
         }
         return array_values(array_unique($components));
     }

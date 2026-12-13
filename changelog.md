@@ -2,7 +2,7 @@
 
 All notable changes to `tool_imageoptimizer` are documented here.
 
-## [Unreleased]
+## [1.3.0] - 2026-12-14
 
 ### Added
 
@@ -10,9 +10,29 @@ All notable changes to `tool_imageoptimizer` are documented here.
   the files of the chosen components in every context. Core subsystems match with and without the
   `core_` prefix. The admin setting `\tool_imageoptimizer\admin\setting_excludedcomponents` is a
   searchable multi-select of the site's components (`core_admin\local\settings\autocomplete`),
-  loaded only when the setting is shown or saved.
+  built when the setting is shown, saved or searched. Thanks to jsAce7 for the feature and its
+  tests (#3).
+- `component_exclusion::CORE_ALIASES` and the choice `core_coursecat`: `core_grades` also excludes
+  files stored as `grade`, and category descriptions (`coursecat`) can be excluded.
 - Tests: `tests/component_exclusion_test.php`, and in `tests/task/process_images_test.php` the task
   skipping excluded components in a user context.
+
+### Fixed
+
+- The task no longer selects files over `process_images::max_filesize()` (100 MB). A file is read
+  whole before its header is checked and its stored mimetype comes from its name, so a huge file
+  named `*.png` exhausted the cron process's memory on every run and stopped all optimization.
+  Test: `test_execute_skips_files_over_the_size_limit` (failed before the fix: the file was
+  processed).
+- Component labels in the Excluded components setting are escaped (core prints the options as
+  HTML). Test: `test_component_choice_labels_are_escaped` (failed before: raw markup).
+- A chosen component whose code is missing stays a choice, marked "not installed", so saving
+  the settings page no longer drops it silently. Test:
+  `test_setting_keeps_saved_components_that_are_not_installed` (failed before: dropped).
+  Grade and category files: `test_grade_and_category_files_can_be_excluded` (failed before: no
+  `core_coursecat` choice).
+- The setting's description names the subplugin caveat and that removing a component makes its
+  images eligible again.
 
 ## [1.2.0] - 2026-12-12
 

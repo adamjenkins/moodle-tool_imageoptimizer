@@ -23,10 +23,13 @@ use tool_imageoptimizer\component_exclusion;
  *
  * Choosing from the installed components rules out typos, which would otherwise
  * leave the files they were meant to protect to be optimized. The list is built
- * only when the setting is shown or saved, not whenever the admin tree loads.
+ * when the setting is shown, saved or searched, not whenever the admin tree loads.
+ * A component already chosen whose code is missing stays on the list, so saving
+ * the page does not silently make its images eligible again.
  *
  * @package    tool_imageoptimizer
  * @copyright  2026 jsAce7
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class setting_excludedcomponents extends \core_admin\local\settings\autocomplete {
@@ -47,13 +50,25 @@ class setting_excludedcomponents extends \core_admin\local\settings\autocomplete
     }
 
     /**
-     * Load the installed components as choices.
+     * Load the installed components as choices, plus any component already
+     * chosen that is not installed now.
      *
      * @return bool
      */
     public function load_choices() {
         if (!is_array($this->choices)) {
-            $this->choices = component_exclusion::get_component_choices();
+            $choices = component_exclusion::get_component_choices();
+            $saved = component_exclusion::parse((string) $this->config_read($this->name));
+            foreach ($saved as $component) {
+                if (!array_key_exists($component, $choices)) {
+                    $choices[$component] = s(get_string(
+                        'settings:excludedcomponents_notinstalled',
+                        'tool_imageoptimizer',
+                        $component
+                    ));
+                }
+            }
+            $this->choices = $choices;
         }
         return true;
     }

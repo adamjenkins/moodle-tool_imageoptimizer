@@ -41,6 +41,73 @@ final class component_exclusion_test extends \advanced_testcase {
         $this->assertSame([], component_exclusion::parse(" ,\n "));
     }
 
+    /**
+     * Plugin names are text, and the autocomplete prints option labels as HTML.
+     */
+    public function test_component_choice_labels_are_escaped(): void {
+        global $CFG;
+        $this->resetAfterTest();
+
+        $root = make_request_directory();
+        make_writable_directory("{$root}/en_local");
+        file_put_contents(
+            "{$root}/en_local/tool_imageoptimizer.php",
+            "<?php\n\$string['pluginname'] = 'Images & <b>more</b>';\n"
+        );
+        $oldroot = $CFG->langlocalroot;
+        $CFG->langlocalroot = $root;
+        get_string_manager(true)->reset_caches();
+        try {
+            $choices = component_exclusion::get_component_choices();
+        } finally {
+            $CFG->langlocalroot = $oldroot;
+            get_string_manager(true)->reset_caches();
+        }
+        $this->assertSame('Images &amp; &lt;b&gt;more&lt;/b&gt; (tool_imageoptimizer)', $choices['tool_imageoptimizer']);
+    }
+
+    /**
+     * Grade files are stored as "grade" and category descriptions as "coursecat",
+     * names that differ from their subsystems, and both can be excluded.
+     */
+    public function test_grade_and_category_files_can_be_excluded(): void {
+        $this->resetAfterTest();
+
+        $choices = component_exclusion::get_component_choices();
+        $this->assertArrayHasKey('core_grades', $choices);
+        $this->assertArrayHasKey('core_coursecat', $choices);
+
+        set_config(component_exclusion::SETTING, 'core_grades,core_coursecat', 'tool_imageoptimizer');
+        $components = component_exclusion::get_excluded_components();
+        $this->assertContains('grade', $components);
+        $this->assertContains('coursecat', $components);
+    }
+
+    /**
+     * A chosen component whose code is missing stays chosen when the settings page is
+     * saved, so its images are not optimized behind the administrator's back.
+     */
+    public function test_setting_keeps_saved_components_that_are_not_installed(): void {
+        $this->resetAfterTest();
+
+        set_config(component_exclusion::SETTING, 'local_gone,mod_assign', 'tool_imageoptimizer');
+        $setting = new admin\setting_excludedcomponents('tool_imageoptimizer/excludedcomponents', 'Excluded components', '');
+        $setting->load_choices();
+        $this->assertArrayHasKey('local_gone', $setting->choices);
+        $this->assertStringContainsString(
+            get_string('settings:excludedcomponents_notinstalled', 'tool_imageoptimizer', 'local_gone'),
+            $setting->choices['local_gone']
+        );
+
+        $this->assertSame('', $setting->write_setting(['xxxxx', 'local_gone', 'mod_assign']));
+        $this->assertSame('local_gone,mod_assign', get_config('tool_imageoptimizer', 'excludedcomponents'));
+
+        // Deselecting it removes it.
+        $setting = new admin\setting_excludedcomponents('tool_imageoptimizer/excludedcomponents', 'Excluded components', '');
+        $this->assertSame('', $setting->write_setting(['xxxxx', 'mod_assign']));
+        $this->assertSame('mod_assign', get_config('tool_imageoptimizer', 'excludedcomponents'));
+    }
+
     public function test_component_choices_list_plugins_and_subsystems(): void {
         $choices = component_exclusion::get_component_choices();
         $this->assertArrayHasKey('mod_assign', $choices);

@@ -30,7 +30,9 @@ mimetype and on the file's actual bytes. Animated images (animated GIF, APNG,
 animated WebP) are left untouched, because re-encoding would keep only the
 first frame. Aliases, and files that aliases point at, are also left
 untouched, so those links are never turned into stale copies. Skipped files
-are still recorded, so they are not re-examined on every run.
+are still recorded, so they are not re-examined on every run. Files over
+100 MB are never selected: a file is read whole before its header is checked,
+and a file that large is not an image under the 40-megapixel limit.
 
 > **Warning:** optimization replaces the original file in every component
 > (course files, forum posts, submissions, user files) and **keeps no
@@ -106,8 +108,9 @@ Some components keep images elsewhere, or need their originals untouched on
 the whole site, for example:
 
 - drag-and-drop questions (`qtype_ddmarker`, `qtype_ddimageortext`), whose drop
-  zones are positioned in pixels of the background image and which often live
-  in question banks outside any course;
+  zones are positioned in pixels of the background image, and whose question
+  banks are shared beyond the course that holds them (on Moodle 5.0 and later
+  every bank is a Question bank activity, some of them on the site's front page);
 - certificate templates (`mod_customcert`, `tool_certificate`), whose
   backgrounds need print resolution;
 - portfolios and other plugins keeping images in user contexts, where no
@@ -117,9 +120,15 @@ the whole site, for example:
 are never selected, in whatever context they are stored. The setting is a
 searchable list of the site's components, so a component cannot be mistyped;
 core subsystems are listed as "Moodle core" (for example `core_user` for
-users' private files, which the file storage records as `user`). Files
-optimized before a component was chosen are not restored; removing a component
-from the list makes its images eligible again on the next run.
+users' private files, which the file storage records as `user`;
+`core_grades` also covers grade feedback files, stored as `grade`; and
+`core_coursecat` covers category descriptions). A plugin's subplugins are
+separate components: excluding `mod_assign` does not exclude
+`assignsubmission_file`. A component that is chosen but whose code is missing
+stays on the list, marked "not installed", so saving the settings page does
+not drop it. Files optimized before a component was chosen are not restored;
+removing a component from the list makes its images eligible again on the
+next run.
 
 ## Requirements
 

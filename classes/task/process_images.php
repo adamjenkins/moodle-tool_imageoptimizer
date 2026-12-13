@@ -90,6 +90,10 @@ class process_images extends \core\task\scheduled_task {
         // saves back over the real file, so optimizing one would write it over a
         // course that opted out, and would leave the real file with its old
         // mimetype. The real file is optimized on its own after the save.
+        // Files over max_filesize() are never selected: the file is read whole
+        // before its header is checked, and the stored mimetype comes from the
+        // file name alone, so a huge file named *.png could exhaust the memory
+        // of every cron run and stop all optimization.
         [$mimesql, $params] = $DB->get_in_or_equal(self::ALLOWED_MIMETYPES, SQL_PARAMS_NAMED, 'mime');
         $exclusion = \tool_imageoptimizer\course_optout::get_exclusion_sql();
         [$componentexclusion, $componentparams] = \tool_imageoptimizer\component_exclusion::get_exclusion_sql();
@@ -100,6 +104,7 @@ class process_images extends \core\task\scheduled_task {
                  WHERE f.mimetype {$mimesql}
                    AND f.filename <> '.'
                    AND f.filesize > :minsize
+                   AND f.filesize <= :maxsize
                    AND f.component <> 'tool_imageoptimizer'
                    AND NOT (f.component = 'user' AND f.filearea = 'draft')
                    AND f.referencefileid IS NULL
@@ -111,6 +116,7 @@ class process_images extends \core\task\scheduled_task {
         $fs = get_file_storage();
         $filesystem = $fs->get_file_system();
         $params['minsize'] = $minsizebytes;
+        $params['maxsize'] = static::max_filesize();
         $params += $componentparams;
         $records = $DB->get_records_sql($sql, $params, 0, self::BATCH_LIMIT);
 
@@ -133,6 +139,17 @@ class process_images extends \core\task\scheduled_task {
                     $file->get_id() . ': ' . $e->getMessage());
             }
         }
+    }
+
+    /**
+     * Largest file, in bytes, that the task selects. An image under the pixel
+     * limit is far smaller than this, and reading this much still leaves room in
+     * the memory cron runs with (MEMORY_EXTRA) for decoding.
+     *
+     * @return int
+     */
+    protected static function max_filesize(): int {
+        return 100 * 1024 * 1024;
     }
 
     /**
