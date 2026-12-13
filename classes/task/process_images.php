@@ -92,6 +92,7 @@ class process_images extends \core\task\scheduled_task {
         // mimetype. The real file is optimized on its own after the save.
         [$mimesql, $params] = $DB->get_in_or_equal(self::ALLOWED_MIMETYPES, SQL_PARAMS_NAMED, 'mime');
         $exclusion = \tool_imageoptimizer\course_optout::get_exclusion_sql();
+        [$componentexclusion, $componentparams] = \tool_imageoptimizer\component_exclusion::get_exclusion_sql();
         $sql = "SELECT f.*
                   FROM {files} f
              LEFT JOIN {tool_imageoptimizer_files} o ON o.pathnamehash = f.pathnamehash
@@ -104,11 +105,13 @@ class process_images extends \core\task\scheduled_task {
                    AND f.referencefileid IS NULL
                    AND o.id IS NULL
                    {$exclusion}
+                   {$componentexclusion}
               ORDER BY f.id ASC";
 
         $fs = get_file_storage();
         $filesystem = $fs->get_file_system();
         $params['minsize'] = $minsizebytes;
+        $params += $componentparams;
         $records = $DB->get_records_sql($sql, $params, 0, self::BATCH_LIMIT);
 
         foreach ($records as $record) {

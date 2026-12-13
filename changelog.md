@@ -2,6 +2,18 @@
 
 All notable changes to `tool_imageoptimizer` are documented here.
 
+## [Unreleased]
+
+### Added
+
+- Setting `excludedcomponents` with `\tool_imageoptimizer\component_exclusion`: the scheduled task skips
+  the files of the chosen components in every context. Core subsystems match with and without the
+  `core_` prefix. The admin setting `\tool_imageoptimizer\admin\setting_excludedcomponents` is a
+  searchable multi-select of the site's components (`core_admin\local\settings\autocomplete`),
+  loaded only when the setting is shown or saved.
+- Tests: `tests/component_exclusion_test.php`, and in `tests/task/process_images_test.php` the task
+  skipping excluded components in a user context.
+
 ## [1.2.0] - 2026-12-12
 
 ### Added
