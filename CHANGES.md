@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+- New setting "Excluded components": the administrator can keep the images of whole components
+  out of optimization, wherever they are stored, for example drag-and-drop questions whose drop
+  zones depend on the background image's size and which often live in question banks outside any
+  course, or certificate templates that need print resolution.
+  The components are chosen from a searchable list, so none can be mistyped. The list is empty
+  by default, so nothing changes until components are chosen.
+
 ## v1.2.0
 
 - Teachers can now opt their course out of image optimization (Course > Image optimization),

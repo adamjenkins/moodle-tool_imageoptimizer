@@ -85,4 +85,10 @@ if ($hassiteconfig) {
         get_string('settings:allowcourseoptout_desc', 'tool_imageoptimizer'),
         1
     ));
+
+    $settings->add(new \tool_imageoptimizer\admin\setting_excludedcomponents(
+        'tool_imageoptimizer/excludedcomponents',
+        get_string('settings:excludedcomponents', 'tool_imageoptimizer'),
+        get_string('settings:excludedcomponents_desc', 'tool_imageoptimizer')
+    ));
 }

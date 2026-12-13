@@ -70,6 +70,7 @@ Site administration → Plugins → Admin tools → Image optimizer:
 | Compression quality (1-100) | Used when re-encoding lossy formats (JPEG/WEBP) | 80 |
 | Target format | Keep original, or convert everything to JPEG or WEBP | Keep original |
 | Allow courses to opt out | Lets teachers exclude their course from optimization | On |
+| Excluded components | Components whose images are never optimized, chosen from a searchable list | (none) |
 
 ## Course opt-out
 
@@ -97,6 +98,28 @@ out too, when the user running the restore or import holds
 opt-out on. Backups made before 1.2.0, or
 on a site without this plugin, restore as before, and a site without this plugin
 ignores the opt-out in a backup.
+
+## Excluded components
+
+The course opt-out only reaches files that live in a course or its activities.
+Some components keep images elsewhere, or need their originals untouched on
+the whole site, for example:
+
+- drag-and-drop questions (`qtype_ddmarker`, `qtype_ddimageortext`), whose drop
+  zones are positioned in pixels of the background image and which often live
+  in question banks outside any course;
+- certificate templates (`mod_customcert`, `tool_certificate`), whose
+  backgrounds need print resolution;
+- portfolios and other plugins keeping images in user contexts, where no
+  course opt-out applies and the originals must stay as they were submitted.
+
+"Excluded components" lists such components for the whole site. Their images
+are never selected, in whatever context they are stored. The setting is a
+searchable list of the site's components, so a component cannot be mistyped;
+core subsystems are listed as "Moodle core" (for example `core_user` for
+users' private files, which the file storage records as `user`). Files
+optimized before a component was chosen are not restored; removing a component
+from the list makes its images eligible again on the next run.
 
 ## Requirements
 

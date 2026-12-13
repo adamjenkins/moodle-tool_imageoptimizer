@@ -818,6 +818,66 @@ final class process_images_test extends \advanced_testcase {
     }
 
     /**
+     * Files of excluded components are left untouched wherever they are, also in
+     * contexts that no course opt-out reaches, such as a user context.
+     */
+    public function test_execute_skips_excluded_components(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        set_config('minsizekb', 1, 'tool_imageoptimizer');
+
+        $user = $this->getDataGenerator()->create_user();
+        $usercontext = \context_user::instance($user->id);
+        $fs = get_file_storage();
+        $files = [];
+        foreach (['tool_imageoptimizer_excluded', 'tool_imageoptimizer_test', 'user'] as $component) {
+            $files[$component] = $fs->create_file_from_string([
+                'contextid' => $usercontext->id,
+                'component' => $component,
+                'filearea'  => $component === 'user' ? 'private' : 'test',
+                'itemid'    => 0,
+                'filepath'  => '/',
+                'filename'  => 'photo.png',
+            ], $this->make_png(2000, 1500));
+        }
+
+        // The setting only offers installed components, so the made-up test
+        // component is written directly. "core_user" must also exclude files
+        // that the file storage records as "user".
+        set_config('excludedcomponents', 'tool_imageoptimizer_excluded,core_user', 'tool_imageoptimizer');
+        (new process_images())->execute();
+
+        foreach (['tool_imageoptimizer_excluded', 'user'] as $component) {
+            $this->assertFalse(
+                $DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files[$component]->get_pathnamehash()])
+            );
+            $file = $fs->get_file_by_hash($files[$component]->get_pathnamehash());
+            $this->assertSame($files[$component]->get_contenthash(), $file->get_contenthash());
+        }
+        $this->assertTrue(
+            $DB->record_exists(
+                'tool_imageoptimizer_files',
+                ['pathnamehash' => $files['tool_imageoptimizer_test']->get_pathnamehash()]
+            )
+        );
+
+        // Removing a component from the list makes its files eligible again.
+        set_config('excludedcomponents', 'tool_imageoptimizer_excluded', 'tool_imageoptimizer');
+        (new process_images())->execute();
+        $this->assertTrue(
+            $DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['user']->get_pathnamehash()])
+        );
+        $this->assertFalse(
+            $DB->record_exists(
+                'tool_imageoptimizer_files',
+                ['pathnamehash' => $files['tool_imageoptimizer_excluded']->get_pathnamehash()]
+            )
+        );
+    }
+
+    /**
      * A draft copy made while a teacher edits a form is never optimized, so saving the form
      * cannot write an optimized copy over the original of an opted-out course.
      */
