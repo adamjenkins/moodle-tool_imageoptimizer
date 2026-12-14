@@ -10,7 +10,7 @@ Moodle's file API has no single, universal "file uploaded" event fired for
 every component, so this plugin works by polling instead of hooking upload
 events directly: a scheduled task (`tool_imageoptimizer\task\process_images`,
 runs every 15 minutes by default) scans the `files` table for image files
-above a configurable size threshold that haven't been processed yet, and:
+above a configurable file size threshold that haven't been processed yet, and:
 
 1. Resizes the image down to fit within the configured maximum
    width/height (if it's larger), preserving aspect ratio.
@@ -21,6 +21,12 @@ above a configurable size threshold that haven't been processed yet, and:
    author, licence and source.
 4. Records the result in the `tool_imageoptimizer_files` tracking table so
    the same file isn't reprocessed on the next run.
+
+The file size must be strictly greater than the minimum, regardless of image
+dimensions. The maximum width and height control resizing, not selection:
+eligible images already within both limits are still recompressed, while images
+exceeding those dimensions at or below the minimum file size are not processed.
+The original is only replaced when the resulting file is smaller.
 
 Imagick is used when the extension is available (better quality/format
 support); otherwise it falls back to GD.
@@ -68,10 +74,11 @@ Site administration → Plugins → Admin tools → Image optimizer:
 |---|---|---|
 | Enable image optimization | Master on/off switch for the scheduled task | Off |
 | Minimum file size (KB) | Only images larger than this are processed | 500 |
-| Maximum width / height (px) | Images larger than this are resized down, preserving aspect ratio | 1920 / 1080 |
+| Maximum width / height (px) | Images exceeding either dimension are resized down, preserving aspect ratio | 1920 / 1080 |
 | Compression quality (1-100) | Used when re-encoding lossy formats (JPEG/WEBP) | 80 |
 | Target format | Keep original, or convert everything to JPEG or WEBP | Keep original |
 | Allow courses to opt out | Lets teachers exclude their course from optimization | On |
+| Enable course reports | Lets teachers view and download their course report | On |
 | Excluded components | Components whose images are never optimized, chosen from a searchable list | (none) |
 
 ## Course opt-out
@@ -129,6 +136,41 @@ stays on the list, marked "not installed", so saving the settings page does
 not drop it. Files optimized before a component was chosen are not restored;
 removing a component from the list makes its images eligible again on the
 next run.
+
+## Optimization report
+
+Administrators can view the **Image optimization report** under
+Site administration → Reports or follow the link on the plugin settings page.
+The report also links back to the settings page. It shows the number of tracked
+files, how many were reduced in size, the total bytes saved, the five files
+with the largest savings, and the five most recent optimizations. Administrators
+can also see the last and next scheduled task runs and follow a link to the
+task in Moodle's scheduled tasks list. The task can run without optimizing
+images when optimization is disabled, and scheduled runs require Moodle cron.
+Administrators can download a CSV of all tracked files that were reduced in size, with sizes
+in bytes and processing dates in UTC. For each file, the report links to its
+Moodle context when available, such as a course or activity; this is not
+necessarily the exact location where the image appears. These figures cover
+files that are still tracked; tracking records for deleted files are removed
+automatically. Files examined but not reduced are excluded from the lists and
+CSV; technical errors are logged by the scheduled task, not recorded in the
+report.
+
+Teachers and managers with `tool/imageoptimizer:manageoptout` can view a report
+and download a CSV from the course's **Image optimization** page, even when
+course opt-outs are disabled. Administrators can disable the course report and
+its CSV using **Enable course reports** in the plugin settings; it is enabled by
+default. The course report includes only files in that
+course and its activities that Moodle's file browser allows the current user to
+read. Some file areas are not supported by the file browser and are excluded;
+assignment submissions also respect separate-group restrictions. The totals and
+CSV therefore reflect only visible files and may differ between users.
+
+The report also indicates whether Imagick is available to the web server's PHP
+process. The scheduled task may use a different PHP environment, so check that
+environment separately. Imagick uses Lanczos resizing, which can improve image
+quality, and may support WebP encoding when GD does not; results depend on the
+installed libraries.
 
 ## Requirements
 

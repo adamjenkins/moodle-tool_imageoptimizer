@@ -35,6 +35,50 @@ Feature: Teachers can opt a course out of image optimization
     Given I am on the "C1" "Course" page logged in as "student1"
     Then "Image optimization" "link" should not exist in current page administration
 
+  Scenario: The course report remains available when opt-outs are disabled
+    Given the following config values are set as admin:
+      | allowcourseoptout | 0 | tool_imageoptimizer |
+    And I am on the "C1" "Course" page logged in as "teacher1"
+    When I navigate to "Image optimization" in current page administration
+    Then I should see "Course image optimization report"
+    And I should see "The administrator did not allow courses to opt out of image optimization."
+    And "Do not optimize the images of this course" "field" should not exist
+
+  Scenario: The course report can be disabled without disabling the opt-out
+    Given the following config values are set as admin:
+      | allowcoursereport | 0 | tool_imageoptimizer |
+    And I am on the "C1" "Course" page logged in as "teacher1"
+    When I navigate to "Image optimization" in current page administration
+    Then I should not see "Course image optimization report"
+    And "Download all optimized files (CSV)" "link" should not exist
+    And "Do not optimize the images of this course" "field" should exist
+
+  Scenario: A previously displayed CSV link cannot be used after the report is disabled
+    Given the following config values are set as admin:
+      | allowcoursereport | 1 | tool_imageoptimizer |
+    And I am on the "C1" "Course" page logged in as "teacher1"
+    And I navigate to "Image optimization" in current page administration
+    And the following config values are set as admin:
+      | allowcoursereport | 0 | tool_imageoptimizer |
+    When I click on "Download all optimized files (CSV)" "link"
+    Then I should see "The administrator has disabled the course image optimization report."
+
+  Scenario: The course navigation link is hidden when both course features are disabled
+    Given the following config values are set as admin:
+      | allowcourseoptout | 0 | tool_imageoptimizer |
+      | allowcoursereport | 0 | tool_imageoptimizer |
+    And I am on the "C1" "Course" page logged in as "teacher1"
+    Then "Image optimization" "link" should not exist in current page administration
+
+  Scenario: The administrator can view the task status and open its schedule
+    Given I log in as "admin"
+    When I navigate to "Reports > Image optimization report" in site administration
+    Then I should see "Scheduled optimization task"
+    And I should see "Last run"
+    And I should see "Next run"
+    When I follow "View scheduled task"
+    Then I should see "tool_imageoptimizer\task\process_images"
+
   Scenario: Nothing is saved once the administrator disallows opt-outs
     Given I am on the "C1" "Course" page logged in as "teacher1"
     And I navigate to "Image optimization" in current page administration

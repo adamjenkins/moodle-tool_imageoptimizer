@@ -28,9 +28,8 @@ namespace tool_imageoptimizer\task;
 
 /**
  * Tests for process_images.
- *
- * @covers \tool_imageoptimizer\task\process_images
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\tool_imageoptimizer\task\process_images::class)]
 final class process_images_test extends \advanced_testcase {
     /**
      * Build a solid-colour PNG of the given dimensions, large enough that
@@ -1015,8 +1014,8 @@ final class process_images_test extends \advanced_testcase {
     }
 
     /**
-     * The course navigation offers the opt-out page to those who may use it, also while
-     * optimization is switched off, and to nobody when opt-outs are not allowed.
+     * The course navigation offers the page only to authorized users, even when
+     * optimization or either course feature is switched off.
      */
     public function test_course_navigation_link(): void {
         global $CFG;
@@ -1044,7 +1043,16 @@ final class process_images_test extends \advanced_testcase {
         $this->assertTrue($haslink($teacher));
 
         set_config('allowcourseoptout', 0, 'tool_imageoptimizer');
+        $this->assertTrue($haslink($teacher));
+        $this->assertFalse($haslink($student));
+
+        set_config('allowcoursereport', 0, 'tool_imageoptimizer');
         $this->assertFalse($haslink($teacher));
+        $this->assertFalse($haslink($student));
+
+        set_config('allowcourseoptout', 1, 'tool_imageoptimizer');
+        $this->assertTrue($haslink($teacher));
+        $this->assertFalse($haslink($student));
     }
 
     /**

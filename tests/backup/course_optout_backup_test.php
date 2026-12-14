@@ -31,9 +31,9 @@ require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
  * @category   test
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \backup_tool_imageoptimizer_plugin
- * @covers     \restore_tool_imageoptimizer_plugin
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\backup_tool_imageoptimizer_plugin::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\restore_tool_imageoptimizer_plugin::class)]
 final class course_optout_backup_test extends \advanced_testcase {
     /**
      * A course with one activity.

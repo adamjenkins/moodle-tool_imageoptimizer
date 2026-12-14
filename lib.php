@@ -24,18 +24,16 @@
  */
 
 /**
- * Add the image optimization opt-out page to the course navigation.
+ * Add the image optimization page to the course navigation.
  *
  * @param navigation_node $navigation
  * @param stdClass $course
  * @param context_course $context
  */
 function tool_imageoptimizer_extend_navigation_course($navigation, $course, $context) {
-    // Shown while optimization is still switched off too, so a teacher can opt
-    // out before the first run after the administrator switches it on.
     if (
-        !\tool_imageoptimizer\course_optout::is_allowed()
-        || !has_capability('tool/imageoptimizer:manageoptout', $context)
+        !has_capability('tool/imageoptimizer:manageoptout', $context) ||
+        (!\tool_imageoptimizer\course_optout::is_allowed() && !\tool_imageoptimizer\course_report::is_allowed())
     ) {
         return;
     }

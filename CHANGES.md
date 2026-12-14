@@ -1,10 +1,18 @@
 # Changes
 
+## v1.3.1
+
+- Add an administrator report under Reports, showing processed files, space saved,
+  the five largest savings, the five most recent optimizations, and a CSV export.
+- Show Imagick availability and an installation suggestion in the report.
+- Add a course-level report and CSV for teachers, limited to accessible files and
+  enabled by default with an administrator setting to turn them off.
+
 ## v1.3.0
 
 - New setting "Excluded components": the administrator can keep the images of whole components
   out of optimization, wherever they are stored, for example drag-and-drop questions whose drop
-  zones depend on the background image's size and whose question banks are shared beyond one
+  zones depend on the background image's dimensions and whose question banks are shared beyond one
   course, or certificate templates that need print resolution.
   The components are chosen from a searchable list, so none can be mistyped. The list is empty
   by default, so nothing changes until components are chosen. Images optimized before a component

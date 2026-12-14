@@ -28,11 +28,31 @@ if ($hassiteconfig) {
     $settings = new admin_settingpage('tool_imageoptimizer_settings', get_string('pluginname', 'tool_imageoptimizer'));
     $ADMIN->add('tools', $settings);
 
+    $reporturl = new moodle_url('/admin/tool/imageoptimizer/report.php');
+    $ADMIN->add('reports', new admin_externalpage(
+        'tool_imageoptimizer_report',
+        get_string('report:title', 'tool_imageoptimizer'),
+        $reporturl,
+        'moodle/site:config'
+    ));
+
+    $settings->add(new admin_setting_heading(
+        'tool_imageoptimizer/reportlink',
+        '',
+        html_writer::link($reporturl, get_string('report:title', 'tool_imageoptimizer'))
+    ));
+
     $settings->add(new admin_setting_configcheckbox(
         'tool_imageoptimizer/enabled',
         get_string('settings:enabled', 'tool_imageoptimizer'),
         get_string('settings:enabled_desc', 'tool_imageoptimizer'),
         0
+    ));
+
+    $settings->add(new admin_setting_heading(
+        'tool_imageoptimizer/selectionheading',
+        get_string('settings:selectionheading', 'tool_imageoptimizer'),
+        ''
     ));
 
     $settings->add(new admin_setting_configtext(
@@ -43,10 +63,24 @@ if ($hassiteconfig) {
         PARAM_INT
     ));
 
+    $settings->add(new \tool_imageoptimizer\admin\setting_excludedcomponents(
+        'tool_imageoptimizer/excludedcomponents',
+        get_string('settings:excludedcomponents', 'tool_imageoptimizer'),
+        get_string('settings:excludedcomponents_desc', 'tool_imageoptimizer')
+    ));
+
+    $settings->add(new admin_setting_heading(
+        'tool_imageoptimizer/optimizationheading',
+        get_string('settings:optimizationheading', 'tool_imageoptimizer'),
+        ''
+    ));
+
+    $dimensionsselection = get_string('settings:dimensionsselection', 'tool_imageoptimizer');
+
     $settings->add(new admin_setting_configtext(
         'tool_imageoptimizer/maxwidth',
         get_string('settings:maxwidth', 'tool_imageoptimizer'),
-        get_string('settings:maxwidth_desc', 'tool_imageoptimizer'),
+        get_string('settings:maxwidth_desc', 'tool_imageoptimizer', $dimensionsselection),
         1920,
         PARAM_INT
     ));
@@ -54,7 +88,7 @@ if ($hassiteconfig) {
     $settings->add(new admin_setting_configtext(
         'tool_imageoptimizer/maxheight',
         get_string('settings:maxheight', 'tool_imageoptimizer'),
-        get_string('settings:maxheight_desc', 'tool_imageoptimizer'),
+        get_string('settings:maxheight_desc', 'tool_imageoptimizer', $dimensionsselection),
         1080,
         PARAM_INT
     ));
@@ -86,9 +120,10 @@ if ($hassiteconfig) {
         1
     ));
 
-    $settings->add(new \tool_imageoptimizer\admin\setting_excludedcomponents(
-        'tool_imageoptimizer/excludedcomponents',
-        get_string('settings:excludedcomponents', 'tool_imageoptimizer'),
-        get_string('settings:excludedcomponents_desc', 'tool_imageoptimizer')
+    $settings->add(new admin_setting_configcheckbox(
+        'tool_imageoptimizer/allowcoursereport',
+        get_string('settings:allowcoursereport', 'tool_imageoptimizer'),
+        get_string('settings:allowcoursereport_desc', 'tool_imageoptimizer'),
+        1
     ));
 }
