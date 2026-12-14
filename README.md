@@ -22,6 +22,12 @@ above a configurable size threshold that haven't been processed yet, and:
 4. Records the result in the `tool_imageoptimizer_files` tracking table so
    the same file isn't reprocessed on the next run.
 
+The file size must be strictly greater than the minimum, regardless of image
+dimensions. The maximum width and height control resizing, not selection:
+eligible images already within both limits are still recompressed, while images
+exceeding those dimensions at or below the minimum file size are not processed.
+The original is only replaced when the resulting file is smaller.
+
 Imagick is used when the extension is available (better quality/format
 support); otherwise it falls back to GD.
 

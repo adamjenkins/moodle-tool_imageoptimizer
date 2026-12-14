@@ -49,12 +49,24 @@ if ($hassiteconfig) {
         0
     ));
 
+    $settings->add(new admin_setting_heading(
+        'tool_imageoptimizer/selectionheading',
+        get_string('settings:selectionheading', 'tool_imageoptimizer'),
+        ''
+    ));
+
     $settings->add(new admin_setting_configtext(
         'tool_imageoptimizer/minsizekb',
         get_string('settings:minsizekb', 'tool_imageoptimizer'),
         get_string('settings:minsizekb_desc', 'tool_imageoptimizer'),
         500,
         PARAM_INT
+    ));
+
+    $settings->add(new admin_setting_heading(
+        'tool_imageoptimizer/optimizationheading',
+        get_string('settings:optimizationheading', 'tool_imageoptimizer'),
+        ''
     ));
 
     $settings->add(new admin_setting_configtext(
