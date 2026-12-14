@@ -73,5 +73,32 @@ function xmldb_tool_imageoptimizer_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121100, 'tool', 'imageoptimizer');
     }
 
+    if ($oldversion < 2026121500) {
+        // Store the bytes saved on each row and index it and the processing time,
+        // so the reports sort and page on an index instead of scanning the table.
+        $table = new xmldb_table('tool_imageoptimizer_files');
+
+        $field = new xmldb_field('savedbytes', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'timeprocessed');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        // One statement for the whole table; rows that did not shrink keep 0.
+        $DB->execute(
+            "UPDATE {tool_imageoptimizer_files}
+                SET savedbytes = originalsize - optimizedsize
+              WHERE originalsize > optimizedsize"
+        );
+
+        foreach (['timeprocessed', 'savedbytes'] as $name) {
+            $index = new xmldb_index($name, XMLDB_INDEX_NOTUNIQUE, [$name]);
+            if (!$dbman->index_exists($table, $index)) {
+                $dbman->add_index($table, $index);
+            }
+        }
+
+        upgrade_plugin_savepoint(true, 2026121500, 'tool', 'imageoptimizer');
+    }
+
     return true;
 }

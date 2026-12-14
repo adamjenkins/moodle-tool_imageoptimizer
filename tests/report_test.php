@@ -58,6 +58,7 @@ final class report_test extends \advanced_testcase {
             'originalsize' => $originalsize,
             'optimizedsize' => $optimizedsize,
             'timeprocessed' => time(),
+            'savedbytes' => max(0, $originalsize - $optimizedsize),
         ]);
     }
 
@@ -191,18 +192,13 @@ final class report_test extends \advanced_testcase {
         $this->create_tracking_record(8, 1000, 1000);
         $this->create_tracking_record(9, 1000, 1001);
 
-        $records = report::get_optimized_recordset();
-        try {
-            $path = \core\dataformat::write_data(
-                'image-optimizations',
-                'csv',
-                report::get_export_columns(),
-                $records,
-                [report::class, 'format_export_row']
-            );
-        } finally {
-            $records->close();
-        }
+        $path = \core\dataformat::write_data(
+            'image-optimizations',
+            'csv',
+            report::get_export_columns(),
+            report::get_optimized_files(),
+            [report::class, 'format_export_row']
+        );
 
         $handle = fopen($path, 'r');
         if (fread($handle, 3) !== "\xEF\xBB\xBF") {
@@ -303,13 +299,43 @@ final class report_test extends \advanced_testcase {
 
         $this->setUser($teacher);
         $context = \context_course::instance($course->id);
-        $result = course_report::get_report($context);
-        // Editing teachers can view their own course's hidden activities.
-        $this->assertSame(2, $result->filestracked);
-        $this->assertSame(2, $result->filesoptimized);
-        $this->assertSame(1800, $result->savedbytes);
-        $this->assertEqualsCanonicalizing(['photo0.jpg', 'photo2.jpg'], array_column($result->topsavings, 'filename'));
-        $this->assertCount(2, iterator_to_array(course_report::get_optimized_files($context), false));
+        // The totals count every tracked image of the course, and nothing from the other course.
+        $summary = course_report::get_summary($context);
+        $this->assertSame(3, $summary->filestracked);
+        $this->assertSame(3, $summary->filesoptimized);
+        $this->assertSame(2700, $summary->savedbytes);
+        // Editing teachers can view their own course's hidden activities; the file the
+        // file browser does not serve is listed without its name.
+        $this->assertEqualsCanonicalizing(['photo0.jpg', 'photo2.jpg'], $this->visible_names(
+            course_report::get_top_savings($context)
+        ));
+        $this->assertSame(1, $this->hidden_count(course_report::get_top_savings($context)));
+        $export = iterator_to_array(course_report::get_optimized_files($context), false);
+        $this->assertCount(3, $export);
+        $this->assertEqualsCanonicalizing(['photo0.jpg', 'photo2.jpg'], $this->visible_names($export));
+        $rows = array_map([report::class, 'format_export_row'], $export);
+        $this->assertNotContains('private.jpg', array_column($rows, 0));
+        $this->assertContains(get_string('report:hiddenfile', 'tool_imageoptimizer'), array_column($rows, 0));
+    }
+
+    /**
+     * Names of the rows the current user may see.
+     *
+     * @param \stdClass[] $rows prepared course rows
+     * @return string[]
+     */
+    private function visible_names(array $rows): array {
+        return array_values(array_column(array_filter($rows, fn($row) => $row->visible), 'filename'));
+    }
+
+    /**
+     * Number of rows whose name is withheld from the current user.
+     *
+     * @param \stdClass[] $rows prepared course rows
+     * @return int
+     */
+    private function hidden_count(array $rows): int {
+        return count(array_filter($rows, fn($row) => !$row->visible));
     }
 
     public function test_course_report_limits_and_orders_lists_but_exports_all_reductions(): void {
@@ -343,19 +369,23 @@ final class report_test extends \advanced_testcase {
 
         $this->setUser($teacher);
         $coursecontext = \context_course::instance($course->id);
-        $result = course_report::get_report($coursecontext);
-        $this->assertSame(8, $result->filestracked);
-        $this->assertSame(7, $result->filesoptimized);
-        $this->assertSame(280, $result->savedbytes);
+        $summary = course_report::get_summary($coursecontext);
+        $this->assertSame(8, $summary->filestracked);
+        $this->assertSame(7, $summary->filesoptimized);
+        $this->assertSame(280, $summary->savedbytes);
         $this->assertSame(
             ['photo7.jpg', 'photo6.jpg', 'photo5.jpg', 'photo4.jpg', 'photo3.jpg'],
-            array_column($result->topsavings, 'filename')
+            $this->visible_names(course_report::get_top_savings($coursecontext))
         );
         $this->assertSame(
             ['photo1.jpg', 'photo2.jpg', 'photo3.jpg', 'photo4.jpg', 'photo5.jpg'],
-            array_column($result->recent, 'filename')
+            $this->visible_names(course_report::get_recent_optimizations($coursecontext))
         );
         $this->assertCount(7, iterator_to_array(course_report::get_optimized_files($coursecontext), false));
+
+        // The full list pages and sorts in SQL.
+        $page = course_report::get_files($coursecontext, ['filename' => SORT_ASC], 2, 3);
+        $this->assertSame(['photo3.jpg', 'photo4.jpg', 'photo5.jpg'], $this->visible_names($page));
     }
 
     public function test_course_report_respects_assignment_separate_groups(): void {
@@ -402,18 +432,172 @@ final class report_test extends \advanced_testcase {
 
         $this->setUser($teacher);
         $coursecontext = \context_course::instance($course->id);
-        $result = course_report::get_report($coursecontext);
-        $this->assertSame(1, $result->filestracked);
-        $this->assertSame(1, $result->filesoptimized);
-        $this->assertSame(900, $result->savedbytes);
-        $this->assertSame(['submission0.jpg'], array_column($result->topsavings, 'filename'));
+        $this->assertSame(['submission0.jpg'], $this->visible_names(course_report::get_top_savings($coursecontext)));
+        $this->assertSame(1, $this->hidden_count(course_report::get_top_savings($coursecontext)));
         $export = iterator_to_array(course_report::get_optimized_files($coursecontext), false);
-        $this->assertSame(['submission0.jpg'], array_column($export, 'filename'));
+        $this->assertSame(['submission0.jpg'], $this->visible_names($export));
 
         assign_capability('moodle/site:accessallgroups', CAP_ALLOW, $roleid, $context->id, true);
-        $result = course_report::get_report($coursecontext);
-        $this->assertSame(2, $result->filesoptimized);
-        $this->assertCount(2, iterator_to_array(course_report::get_optimized_files($coursecontext), false));
+        $export = iterator_to_array(course_report::get_optimized_files($coursecontext), false);
+        $this->assertEqualsCanonicalizing(['submission0.jpg', 'submission1.jpg'], $this->visible_names($export));
+    }
+
+    /**
+     * A file of another component stored under a module's own area, item, path and
+     * name is not reported under the module's file: the module's callback is only
+     * told the area, so the plugin compares the file it found with the tracked one.
+     */
+    public function test_course_report_hides_a_namesake_of_a_module_file(): void {
+        $this->resetAfterTest();
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['summary' => '']);
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $page = $generator->create_module('page', ['course' => $course->id]);
+        $context = \context_module::instance($page->cmid);
+        $fs = get_file_storage();
+        $base = ['contextid' => $context->id, 'filearea' => 'content', 'itemid' => 0, 'filepath' => '/', 'filename' => 'same.jpg'];
+        $fs->create_file_from_string($base + ['component' => 'mod_page'], 'page image');
+        $foreign = $fs->create_file_from_string($base + ['component' => 'tool_imageoptimizer_test'], 'other image');
+        $this->create_tracking_record(1, 1000, 100, $foreign);
+
+        $this->setUser($teacher);
+        $rows = course_report::get_top_savings(\context_course::instance($course->id));
+        $this->assertCount(1, $rows);
+        $this->assertSame(1, $this->hidden_count($rows));
+    }
+
+    /**
+     * Question images, which the file browser does not serve, are named for those
+     * who may view all questions of the bank, and withheld from others.
+     */
+    public function test_course_report_question_files_follow_question_viewall(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['summary' => '']);
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $viewer = $generator->create_and_enrol($course, 'teacher');
+        $qbank = $generator->create_module('qbank', ['course' => $course->id]);
+        $context = \context_module::instance($qbank->cmid);
+        $file = get_file_storage()->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'question',
+            'filearea' => 'questiontext',
+            'itemid' => 1,
+            'filepath' => '/',
+            'filename' => 'diagram.png',
+        ], 'question image');
+        $this->create_tracking_record(1, 1000, 100, $file);
+        $DB->set_field('tool_imageoptimizer_files', 'component', 'question');
+
+        $coursecontext = \context_course::instance($course->id);
+        $this->setUser($teacher);
+        $this->assertSame(['diagram.png'], $this->visible_names(course_report::get_top_savings($coursecontext)));
+
+        $roleid = $DB->get_field('role', 'id', ['shortname' => 'teacher'], MUST_EXIST);
+        assign_capability('moodle/question:viewall', CAP_PROHIBIT, $roleid, $context->id, true);
+        $this->setUser($viewer);
+        $this->assertSame(1, $this->hidden_count(course_report::get_top_savings($coursecontext)));
+    }
+
+    /**
+     * A submission file whose activity's course module row is gone (a broken
+     * deletion) is withheld, instead of the page failing on an unknown module.
+     */
+    public function test_course_report_survives_a_file_of_a_missing_activity(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['summary' => '']);
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $assign = $generator->create_module('assign', ['course' => $course->id]);
+        $context = \context_module::instance($assign->cmid);
+        $file = get_file_storage()->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'assignsubmission_file',
+            'filearea' => 'submission_files',
+            'itemid' => 1,
+            'filepath' => '/',
+            'filename' => 'orphan.jpg',
+        ], 'orphan image');
+        $this->create_tracking_record(1, 1000, 100, $file);
+        $DB->set_field('tool_imageoptimizer_files', 'component', 'assignsubmission_file');
+        $DB->delete_records('course_modules', ['id' => $assign->cmid]);
+        rebuild_course_cache($course->id, true);
+
+        $this->setUser($teacher);
+        $rows = course_report::get_top_savings(\context_course::instance($course->id));
+        $this->assertCount(1, $rows);
+        $this->assertSame(1, $this->hidden_count($rows));
+    }
+
+    /**
+     * Sorting only ever uses known columns; anything else falls back to the default.
+     */
+    public function test_order_sql_uses_only_known_columns(): void {
+        $this->assertSame('o.filename ASC, o.id ASC', report::order_sql(['filename' => SORT_ASC]));
+        $this->assertSame(
+            'o.savedbytes DESC, o.id DESC',
+            report::order_sql(['savedbytes' => SORT_DESC, 'context' => SORT_ASC, 'id; DROP TABLE x' => SORT_ASC])
+        );
+        $this->assertSame('o.timeprocessed DESC, o.id DESC', report::order_sql([]));
+        // The site-wide list sorts on indexed columns only.
+        $this->assertSame(
+            'o.timeprocessed DESC, o.id DESC',
+            report::order_sql(['filename' => SORT_ASC], report::SITE_SORT_COLUMNS)
+        );
+        $this->assertSame(
+            'o.savedbytes ASC, o.id ASC',
+            report::order_sql(['savedbytes' => SORT_ASC, 'timeprocessed' => SORT_DESC], report::SITE_SORT_COLUMNS)
+        );
+    }
+
+    /**
+     * A question file outside a question bank belongs to an attempt (an essay's
+     * attachment): its name is withheld even from those who may view all questions.
+     */
+    public function test_course_report_hides_question_files_of_attempts(): void {
+        $this->resetAfterTest();
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['summary' => '']);
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $quiz = $generator->create_module('quiz', ['course' => $course->id]);
+        $context = \context_module::instance($quiz->cmid);
+        $file = get_file_storage()->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'question',
+            'filearea' => 'response_attachments',
+            'itemid' => 1,
+            'filepath' => '/',
+            'filename' => 'student_sicknote.jpg',
+        ], 'attempt image');
+        $this->create_tracking_record(1, 1000, 100, $file);
+
+        $this->setUser($teacher);
+        $this->assertTrue(has_capability('moodle/question:viewall', $context));
+        $rows = course_report::get_top_savings(\context_course::instance($course->id));
+        $this->assertCount(1, $rows);
+        $this->assertSame(1, $this->hidden_count($rows));
+    }
+
+    /**
+     * The site report's paged list sorts and pages in SQL.
+     */
+    public function test_site_files_page_and_sort(): void {
+        $this->resetAfterTest();
+
+        for ($i = 1; $i <= 6; $i++) {
+            $this->create_tracking_record($i, 1000, 1000 - $i * 10);
+        }
+        $this->create_tracking_record(7, 1000, 1000);
+
+        $page = report::get_files(['savedbytes' => SORT_ASC], 1, 2);
+        $this->assertSame(['image2.jpg', 'image3.jpg'], array_values(array_column($page, 'filename')));
+        $this->assertSame(6, report::get_site_stats()->summary->filesoptimized);
     }
 
     public function test_report_table_escapes_file_names(): void {

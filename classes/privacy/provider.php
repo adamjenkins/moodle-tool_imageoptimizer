@@ -137,6 +137,7 @@ class provider implements
     public static function delete_data_for_all_users_in_context(\context $context): void {
         global $DB;
         $DB->delete_records('tool_imageoptimizer_files', ['contextid' => $context->id]);
+        \tool_imageoptimizer\report::invalidate_site_stats();
     }
 
     /**
@@ -152,6 +153,7 @@ class provider implements
         foreach ($contextlist->get_contexts() as $context) {
             $DB->delete_records('tool_imageoptimizer_files', ['contextid' => $context->id, 'userid' => $userid]);
         }
+        \tool_imageoptimizer\report::invalidate_site_stats();
     }
 
     /**
@@ -174,5 +176,6 @@ class provider implements
             "contextid = :contextid AND userid $insql",
             array_merge(['contextid' => $context->id], $inparams)
         );
+        \tool_imageoptimizer\report::invalidate_site_stats();
     }
 }

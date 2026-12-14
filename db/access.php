@@ -35,4 +35,15 @@ $capabilities = [
             'manager' => CAP_ALLOW,
         ],
     ],
+    // Reading the course report: a separate, read-only capability, so a role can
+    // see what was optimized without being able to opt the course out.
+    'tool/imageoptimizer:viewcoursereport' => [
+        'captype' => 'read',
+        'contextlevel' => CONTEXT_COURSE,
+        'archetypes' => [
+            'editingteacher' => CAP_ALLOW,
+            'teacher' => CAP_ALLOW,
+            'manager' => CAP_ALLOW,
+        ],
+    ],
 ];

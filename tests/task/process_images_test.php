@@ -1053,6 +1053,132 @@ final class process_images_test extends \advanced_testcase {
         set_config('allowcourseoptout', 1, 'tool_imageoptimizer');
         $this->assertTrue($haslink($teacher));
         $this->assertFalse($haslink($student));
+
+        // A non-editing teacher may read the report but not opt out: the link
+        // follows the report switch alone.
+        $viewer = $generator->create_and_enrol($course, 'teacher');
+        $this->assertFalse($haslink($viewer));
+        set_config('allowcoursereport', 1, 'tool_imageoptimizer');
+        $this->assertTrue($haslink($viewer));
+        set_config('allowcourseoptout', 0, 'tool_imageoptimizer');
+        $this->assertTrue($haslink($viewer));
+    }
+
+    /**
+     * The clean-up of deleted files' rows checks one window of rows per run and
+     * carries on from there at the next run, wrapping round at the end.
+     */
+    public function test_purge_orphaned_records_walks_the_table_in_windows(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        $context = \context_system::instance();
+        $ids = [];
+        for ($i = 1; $i <= 5; $i++) {
+            // No {files} row: every one of these is orphaned.
+            $ids[] = $DB->insert_record('tool_imageoptimizer_files', (object) [
+                'pathnamehash'  => sha1('orphan' . $i),
+                'contextid'     => $context->id,
+                'component'     => 'tool_imageoptimizer_test',
+                'filearea'      => 'test',
+                'itemid'        => 0,
+                'userid'        => null,
+                'filename'      => "orphan{$i}.jpg",
+                'mimetype'      => 'image/jpeg',
+                'originalsize'  => 1000,
+                'optimizedsize' => 100,
+                'timeprocessed' => time(),
+                'savedbytes'    => 900,
+            ]);
+        }
+        unset_config('purgecursor', 'tool_imageoptimizer');
+
+        $this->assertSame(2, process_images::purge_orphaned_records(2));
+        $this->assertEquals($ids[1], get_config('tool_imageoptimizer', 'purgecursor'));
+        $this->assertSame(2, process_images::purge_orphaned_records(2));
+        $this->assertSame(1, process_images::purge_orphaned_records(2));
+        // The last window reached the end of the table: the next run starts over.
+        $this->assertEquals(0, get_config('tool_imageoptimizer', 'purgecursor'));
+        $this->assertSame(0, $DB->count_records('tool_imageoptimizer_files', ['component' => 'tool_imageoptimizer_test']));
+    }
+
+    /**
+     * A run that writes a tracking row rebuilds the cached report totals; reading
+     * the report never aggregates the table itself while the cache holds them.
+     */
+    public function test_execute_rebuilds_report_totals_only_after_a_change(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        set_config('enabled', 0, 'tool_imageoptimizer');
+        $before = \tool_imageoptimizer\report::rebuild_site_stats();
+
+        // Rows written behind the task's back are not seen while the cache holds the totals:
+        // one for a file that exists (kept), one for a file that does not (cleaned up).
+        $context = \context_system::instance();
+        $kept = get_file_storage()->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'tool_imageoptimizer_test',
+            'filearea'  => 'test',
+            'itemid'    => 0,
+            'filepath'  => '/',
+            'filename'  => 'kept.jpg',
+        ], 'kept bytes');
+        foreach ([$kept->get_pathnamehash() => 'kept.jpg', sha1('gone') => 'gone.jpg'] as $hash => $name) {
+            $DB->insert_record('tool_imageoptimizer_files', (object) [
+                'pathnamehash'  => $hash,
+                'contextid'     => $context->id,
+                'component'     => 'tool_imageoptimizer_test',
+                'filearea'      => 'test',
+                'itemid'        => 0,
+                'userid'        => null,
+                'filename'      => $name,
+                'mimetype'      => 'image/jpeg',
+                'originalsize'  => 1000,
+                'optimizedsize' => 100,
+                'timeprocessed' => time(),
+                'savedbytes'    => 900,
+            ]);
+        }
+        $this->assertEquals($before->summary, \tool_imageoptimizer\report::get_site_stats()->summary);
+
+        // The clean-up deletes the row of the missing file, and the totals are adjusted by
+        // exactly that row: they are not recounted, so the kept row is still not seen.
+        (new process_images())->execute();
+        $after = \tool_imageoptimizer\report::get_site_stats();
+        // A recount would give 1 here: the kept row.
+        $this->assertSame(max(0, $before->summary->filestracked - 1), $after->summary->filestracked);
+        $this->assertSame(max(0, $before->summary->filesoptimized - 1), $after->summary->filesoptimized);
+        $this->assertNotEquals(\tool_imageoptimizer\report::get_summary(), $after->summary);
+        $this->assertSame(max(0, $before->summary->savedbytes - 900), $after->summary->savedbytes);
+
+        // A run that changes nothing leaves the cached totals alone.
+        (new process_images())->execute();
+        $this->assertEquals($after, \tool_imageoptimizer\report::get_site_stats());
+
+        // Totals a day old are recounted from the table at the next change, which corrects any drift.
+        $stale = clone $after;
+        $stale->timebuilt = time() - DAYSECS - 1;
+        \cache::make('tool_imageoptimizer', 'sitestats')->set(\tool_imageoptimizer\report::CACHE_KEY, $stale);
+        $recounted = \tool_imageoptimizer\report::apply_delta(0, 0, 0);
+        $this->assertEquals(\tool_imageoptimizer\report::get_summary(), $recounted->summary);
+    }
+
+    /**
+     * A privacy deletion invalidates the cached totals and moves the generation on, so
+     * a rebuild that read the table before the deletion does not store what it read.
+     */
+    public function test_invalidate_site_stats_moves_the_generation_on(): void {
+        $this->resetAfterTest();
+
+        \tool_imageoptimizer\report::rebuild_site_stats();
+        $cache = \cache::make('tool_imageoptimizer', 'sitestats');
+        $this->assertNotFalse($cache->get(\tool_imageoptimizer\report::CACHE_KEY));
+        $generation = (int) get_config('tool_imageoptimizer', 'statsgeneration');
+
+        \tool_imageoptimizer\report::invalidate_site_stats();
+        $this->assertFalse($cache->get(\tool_imageoptimizer\report::CACHE_KEY));
+        $this->assertSame($generation + 1, (int) get_config('tool_imageoptimizer', 'statsgeneration'));
     }
 
     /**

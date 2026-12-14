@@ -26,57 +26,75 @@
 require(__DIR__ . '/../../../config.php');
 require_once($CFG->libdir . '/adminlib.php');
 
+use tool_imageoptimizer\output\files_table;
+use tool_imageoptimizer\output\report_table;
+use tool_imageoptimizer\report;
+
 admin_externalpage_setup('tool_imageoptimizer_report');
 
 $download = optional_param('download', '', PARAM_ALPHA);
 if ($download === 'csv') {
-    $records = \tool_imageoptimizer\report::get_optimized_recordset();
-    try {
-        \core\dataformat::download_data(
-            'image-optimizations',
-            'csv',
-            \tool_imageoptimizer\report::get_export_columns(),
-            $records,
-            [\tool_imageoptimizer\report::class, 'format_export_row']
-        );
-    } finally {
-        $records->close();
-    }
+    \core\dataformat::download_data(
+        'image-optimizations',
+        'csv',
+        report::get_export_columns(),
+        report::get_optimized_files(),
+        [report::class, 'format_export_row']
+    );
     exit;
 } else if ($download !== '') {
     throw new invalid_parameter_exception('Unsupported download format');
 }
 
-$PAGE->set_url(new moodle_url('/admin/tool/imageoptimizer/report.php'));
+$url = new moodle_url('/admin/tool/imageoptimizer/report.php');
+$PAGE->set_url($url);
 $PAGE->set_title(get_string('report:title', 'tool_imageoptimizer'));
 $PAGE->set_heading(get_string('pluginname', 'tool_imageoptimizer'));
 
-$summary = \tool_imageoptimizer\report::get_summary();
+// Cached totals and lists: viewing this page never aggregates the tracking table.
+$stats = report::get_site_stats();
 
 echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('report:title', 'tool_imageoptimizer'));
 $settingsurl = new moodle_url('/admin/settings.php', ['section' => 'tool_imageoptimizer_settings']);
 echo html_writer::tag('p', html_writer::link($settingsurl, get_string('report:settings', 'tool_imageoptimizer')));
-$downloadurl = new moodle_url('/admin/tool/imageoptimizer/report.php', ['download' => 'csv']);
-echo html_writer::tag('p', html_writer::link($downloadurl, get_string('report:downloadcsv', 'tool_imageoptimizer')));
-$imagickstatus = class_exists('Imagick') ? 'report:imagickavailable' : 'report:imagickmissing';
-$imagickmessage = get_string($imagickstatus, 'tool_imageoptimizer') . ' ' .
-    get_string('report:imagicktaskphp', 'tool_imageoptimizer');
+
+if (class_exists('Imagick')) {
+    $imagickmessage = get_string('report:imagickavailable', 'tool_imageoptimizer') . ' ' .
+        get_string('report:imagicktaskphp', 'tool_imageoptimizer');
+} else {
+    $imagickmessage = get_string('report:imagickmissing', 'tool_imageoptimizer');
+}
 echo $OUTPUT->notification($imagickmessage, \core\output\notification::NOTIFY_INFO);
+if (
+    get_config('tool_imageoptimizer', 'targetformat') === 'webp' &&
+    !class_exists('Imagick') && !function_exists('imagewebp')
+) {
+    echo $OUTPUT->notification(get_string('report:nowebp', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_WARNING);
+}
 echo $OUTPUT->notification(get_string('report:retention', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_INFO);
 
-echo \tool_imageoptimizer\output\report_table::summary($summary);
+echo report_table::summary($stats->summary);
+echo html_writer::tag('p', get_string('report:statsbuilt', 'tool_imageoptimizer', userdate($stats->timebuilt)), [
+    'class' => 'text-muted small',
+]);
 
 echo $OUTPUT->heading(get_string('report:task', 'tool_imageoptimizer'), 3, 'mt-3');
-echo \tool_imageoptimizer\output\report_table::scheduled_task();
+echo report_table::scheduled_task();
 
-$sections = [
-    [get_string('report:topsavings', 'tool_imageoptimizer'), \tool_imageoptimizer\report::get_top_savings()],
-    [get_string('report:recent', 'tool_imageoptimizer'), \tool_imageoptimizer\report::get_recent_optimizations()],
-];
-foreach ($sections as [$heading, $files]) {
-    echo $OUTPUT->heading($heading, 3, 'mt-3');
-    echo \tool_imageoptimizer\output\report_table::files($files);
+echo $OUTPUT->heading(get_string('report:topsavings', 'tool_imageoptimizer'), 3, 'mt-3');
+echo report_table::files($stats->topsavings);
+echo $OUTPUT->heading(get_string('report:recent', 'tool_imageoptimizer'), 3, 'mt-3');
+echo report_table::files($stats->recent);
+
+echo $OUTPUT->heading(get_string('report:allfiles', 'tool_imageoptimizer'), 3, 'mt-3');
+$downloadurl = new moodle_url($url, ['download' => 'csv']);
+echo html_writer::tag('p', html_writer::link($downloadurl, get_string('report:downloadcsv', 'tool_imageoptimizer')));
+if ($stats->summary->filesoptimized) {
+    $table = new files_table($url, (int) $stats->summary->filesoptimized);
+    $table->out(files_table::PAGE_SIZE, false);
+} else {
+    echo html_writer::tag('p', get_string('report:nooptimizations', 'tool_imageoptimizer'));
 }
 
 echo $OUTPUT->footer();

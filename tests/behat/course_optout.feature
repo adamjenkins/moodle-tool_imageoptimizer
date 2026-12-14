@@ -11,10 +11,12 @@ Feature: Teachers can opt a course out of image optimization
     And the following "users" exist:
       | username | firstname | lastname |
       | teacher1 | Teacher   | One      |
+      | teacher2 | Teacher   | Two      |
       | student1 | Student   | One      |
     And the following "course enrolments" exist:
       | user     | course | role           |
       | teacher1 | C1     | editingteacher |
+      | teacher2 | C1     | teacher        |
       | student1 | C1     | student        |
 
   Scenario: A teacher opts the course out and back in, also while optimization is off
@@ -50,7 +52,7 @@ Feature: Teachers can opt a course out of image optimization
     And I am on the "C1" "Course" page logged in as "teacher1"
     When I navigate to "Image optimization" in current page administration
     Then I should not see "Course image optimization report"
-    And "Download all optimized files (CSV)" "link" should not exist
+    And "Download this list (CSV)" "link" should not exist
     And "Do not optimize the images of this course" "field" should exist
 
   Scenario: A previously displayed CSV link cannot be used after the report is disabled
@@ -60,7 +62,7 @@ Feature: Teachers can opt a course out of image optimization
     And I navigate to "Image optimization" in current page administration
     And the following config values are set as admin:
       | allowcoursereport | 0 | tool_imageoptimizer |
-    When I click on "Download all optimized files (CSV)" "link"
+    When I click on "Download this list (CSV)" "link"
     Then I should see "The administrator has disabled the course image optimization report."
 
   Scenario: The course navigation link is hidden when both course features are disabled
@@ -77,7 +79,7 @@ Feature: Teachers can opt a course out of image optimization
     And I should see "Last run"
     And I should see "Next run"
     When I follow "View scheduled task"
-    Then I should see "tool_imageoptimizer\task\process_images"
+    Then "process_images" "text" should exist in the "tr.table-primary" "css_element"
 
   Scenario: Nothing is saved once the administrator disallows opt-outs
     Given I am on the "C1" "Course" page logged in as "teacher1"
@@ -93,3 +95,11 @@ Feature: Teachers can opt a course out of image optimization
     And I am on the "C1" "Course" page
     And I navigate to "Image optimization" in current page administration
     And the field "Do not optimize the images of this course" matches value "0"
+
+  Scenario: A non-editing teacher sees the course report but cannot opt the course out
+    Given I am on the "C1" "Course" page logged in as "teacher2"
+    When I navigate to "Image optimization" in current page administration
+    Then I should see "Course image optimization report"
+    And I should see "All optimized files"
+    And "Do not optimize the images of this course" "field" should not exist
+    And I should not see "The administrator did not allow courses to opt out of image optimization."

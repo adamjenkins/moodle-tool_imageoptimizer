@@ -143,34 +143,61 @@ Administrators can view the **Image optimization report** under
 Site administration → Reports or follow the link on the plugin settings page.
 The report also links back to the settings page. It shows the number of tracked
 files, how many were reduced in size, the total bytes saved, the five files
-with the largest savings, and the five most recent optimizations. Administrators
-can also see the last and next scheduled task runs and follow a link to the
-task in Moodle's scheduled tasks list. The task can run without optimizing
-images when optimization is disabled, and scheduled runs require Moodle cron.
-Administrators can download a CSV of all tracked files that were reduced in size, with sizes
-in bytes and processing dates in UTC. For each file, the report links to its
-Moodle context when available, such as a course or activity; this is not
-necessarily the exact location where the image appears. These figures cover
-files that are still tracked; tracking records for deleted files are removed
-automatically. Files examined but not reduced are excluded from the lists and
-CSV; technical errors are logged by the scheduled task, not recorded in the
+with the largest savings, the five most recent optimizations, and a paged list
+of every optimized file, sortable by space saved or date optimized (the indexed
+columns: sorting a site-wide list on any other column would sort the whole table
+at every page view). The course report's list sorts on every column.
+Administrators can also see the last and next scheduled task runs and follow a
+link to the task in Moodle's scheduled tasks list. The task can run without
+optimizing images when optimization is disabled, and scheduled runs require
+Moodle cron. The list can be downloaded as a CSV, with sizes in bytes and
+processing dates in UTC. For each file, the report links to its Moodle context
+when available, such as a course or activity; this is not necessarily the exact
+location where the image appears. These figures cover files that are still
+tracked: the scheduled task removes the records of deleted files, checking up to
+20,000 records at each run, so on a very large site a record can outlive its
+file for a few runs. Files examined but not reduced are excluded from the lists
+and CSV; technical errors are logged by the scheduled task, not recorded in the
 report.
 
-Teachers and managers with `tool/imageoptimizer:manageoptout` can view a report
-and download a CSV from the course's **Image optimization** page, even when
-course opt-outs are disabled. Administrators can disable the course report and
-its CSV using **Enable course reports** in the plugin settings; it is enabled by
-default. The course report includes only files in that
-course and its activities that Moodle's file browser allows the current user to
-read. Some file areas are not supported by the file browser and are excluded;
-assignment submissions also respect separate-group restrictions. The totals and
-CSV therefore reflect only visible files and may differ between users.
+The report is built to stay cheap on sites with hundreds of thousands of images.
+The totals and the two short lists are cached; the scheduled task adjusts the
+totals by what each run added or removed, and recounts the whole table only when
+the cache is empty or a day old, so neither viewing the report nor a normal run
+reads the whole tracking table. The page shows when the totals were last
+updated. The full list picks each page on the tracking table's indexes alone and
+joins only that page's rows, and its links are built without a query per row.
+The course report reads the course's contexts first and then only the tracking
+rows in them.
+
+Users with `tool/imageoptimizer:viewcoursereport` (editing and non-editing
+teachers and managers by default) can view a report and download a CSV from the
+course's **Image optimization** page, even when course opt-outs are disabled.
+This capability only reads; changing the opt-out needs
+`tool/imageoptimizer:manageoptout`. Administrators can disable the course report
+and its CSV using **Enable course reports** in the plugin settings; it is
+enabled by default.
+
+The course report's totals count every tracked image of the course and its
+activities. In its lists and its CSV, the name and location of a file are shown
+only if the viewer can open that file in the course: activity files follow each
+activity's own file-access rules (hidden activities, restrictions, the
+activity's group checks), assignment submissions also respect separate groups,
+and question images in a question bank need `moodle/question:viewall`
+(question files of quiz attempts, such as essay attachments, are always
+withheld). Other files are listed as
+"A file you cannot open", with their sizes and date only. Access is checked
+only for the rows shown on the page or written to the CSV. An activity plugin
+whose file-access rules are looser than its own pages would let its file names
+through, as it would in Moodle's own file pickers.
 
 The report also indicates whether Imagick is available to the web server's PHP
 process. The scheduled task may use a different PHP environment, so check that
 environment separately. Imagick uses Lanczos resizing, which can improve image
 quality, and may support WebP encoding when GD does not; results depend on the
-installed libraries.
+installed libraries. When the target format is WebP and neither Imagick nor GD
+with WebP is available to the web server, the report warns that the task may
+not be able to write WebP.
 
 ## Requirements
 

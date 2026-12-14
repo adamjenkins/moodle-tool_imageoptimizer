@@ -34,6 +34,16 @@ class process_images extends \core\task\scheduled_task {
     const BATCH_LIMIT = 200;
 
     /**
+     * Tracking rows checked for a deleted file per run. The check walks the table
+     * in windows of this many rows, so each run costs the same however large the
+     * site is; a site with N rows is covered every ceil(N / PURGE_WINDOW) runs.
+     */
+    const PURGE_WINDOW = 20000;
+
+    /** @var int[] what this run added to the tracking table: rows, rows with a saving, bytes saved */
+    protected $added = [0, 0, 0];
+
+    /**
      * Maximum decoded pixel count (width * height) allowed before decoding.
      * GD and Imagick both allocate memory proportional to declared pixel
      * dimensions, not file size on disk, so a small file can claim an
@@ -69,12 +79,27 @@ class process_images extends \core\task\scheduled_task {
      * Find and optimize eligible image files that have not yet been processed.
      */
     public function execute() {
-        global $DB;
-
         // Housekeeping runs even when optimization is disabled: a tracking row
         // whose file has been deleted keeps a user-chosen filename for no
-        // purpose, so it is removed as soon as possible.
+        // purpose, so it is removed within a few runs (one window per run).
         self::purge_orphaned_records();
+        $this->added = [0, 0, 0];
+        try {
+            $this->process_batch();
+        } finally {
+            // The report reads cached totals: adjust them here, in cron, by what this
+            // run added, so neither a page view nor this run recounts the table.
+            if ($this->added[0]) {
+                \tool_imageoptimizer\report::apply_delta(...$this->added);
+            }
+        }
+    }
+
+    /**
+     * Optimize one batch of eligible files, if optimization is enabled.
+     */
+    protected function process_batch(): void {
+        global $DB;
 
         if (!get_config('tool_imageoptimizer', 'enabled')) {
             return;
@@ -161,19 +186,64 @@ class process_images extends \core\task\scheduled_task {
      * pathnamehash would stop a later file at the same path from ever being
      * selected for optimization.
      *
+     * Each call checks the next $window rows by id, continuing from the last
+     * call (config purgecursor), and wraps round at the end of the table.
+     *
+     * @param int $window number of tracking rows to check in this call
      * @return int number of rows deleted
      */
-    public static function purge_orphaned_records(): int {
+    public static function purge_orphaned_records(int $window = self::PURGE_WINDOW): int {
         global $DB;
 
+        // Check one window of rows per run, from where the last run stopped, so
+        // the cost of a run does not grow with the size of the site.
+        $after = (int) get_config('tool_imageoptimizer', 'purgecursor');
+        $last = $DB->get_records_sql(
+            "SELECT id FROM {tool_imageoptimizer_files} WHERE id > :after ORDER BY id ASC",
+            ['after' => $after],
+            max(0, $window - 1),
+            1
+        );
+        $upto = $last ? (int) reset($last)->id : null;
+
+        $params = ['after' => $after];
+        $range = 'o.id > :after';
+        if ($upto !== null) {
+            $range .= ' AND o.id <= :upto';
+            $params['upto'] = $upto;
+        }
         $ids = $DB->get_fieldset_sql(
             "SELECT o.id
                FROM {tool_imageoptimizer_files} o
           LEFT JOIN {files} f ON f.pathnamehash = o.pathnamehash
-              WHERE f.id IS NULL"
+              WHERE {$range} AND f.id IS NULL",
+            $params
         );
+        $removed = [0, 0, 0];
         foreach (array_chunk($ids, 1000) as $chunk) {
+            // What the report totals lose with these rows.
+            [$insql, $inparams] = $DB->get_in_or_equal($chunk, SQL_PARAMS_NAMED);
+            $lost = $DB->get_record_sql(
+                "SELECT COUNT(1) AS filestracked,
+                        COALESCE(SUM(CASE WHEN savedbytes > 0 THEN 1 ELSE 0 END), 0) AS filesoptimized,
+                        COALESCE(SUM(savedbytes), 0) AS savedbytes
+                   FROM {tool_imageoptimizer_files}
+                  WHERE id {$insql}",
+                $inparams
+            );
             $DB->delete_records_list('tool_imageoptimizer_files', 'id', $chunk);
+            $removed[0] -= (int) $lost->filestracked;
+            $removed[1] -= (int) $lost->filesoptimized;
+            $removed[2] -= (int) $lost->savedbytes;
+        }
+        if ($removed[0]) {
+            \tool_imageoptimizer\report::apply_delta(...$removed);
+        }
+
+        // The last window reaches the end of the table: start again from the top.
+        $next = $upto ?? 0;
+        if ($next !== $after) {
+            set_config('purgecursor', $next, 'tool_imageoptimizer');
         }
         return count($ids);
     }
@@ -342,7 +412,13 @@ class process_images extends \core\task\scheduled_task {
             'originalsize'  => $originalsize,
             'optimizedsize' => $optimizedsize,
             'timeprocessed' => time(),
+            'savedbytes'    => max(0, $originalsize - $optimizedsize),
         ]);
+        $this->added[0]++;
+        if ($originalsize > $optimizedsize) {
+            $this->added[1]++;
+            $this->added[2] += $originalsize - $optimizedsize;
+        }
     }
 
     /**

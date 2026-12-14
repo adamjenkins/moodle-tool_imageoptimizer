@@ -19,6 +19,7 @@
  *
  * @package    tool_imageoptimizer
  * @copyright  2026 Olivier Bado-Faustin
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
@@ -97,13 +98,9 @@ class report_table {
             get_string('report:processed', 'tool_imageoptimizer'),
         ];
         foreach ($files as $file) {
-            $contexturl = \tool_imageoptimizer\report::get_context_url($file);
-            $contextlink = $contexturl
-                ? \html_writer::link($contexturl, get_string('report:viewcontext', 'tool_imageoptimizer'))
-                : get_string('report:contextunavailable', 'tool_imageoptimizer');
             $table->data[] = [
-                s($file->filename),
-                $contextlink,
+                self::filename($file),
+                self::context_link($file),
                 display_size((int) $file->originalsize),
                 display_size((int) $file->optimizedsize),
                 display_size((int) $file->savedbytes),
@@ -111,5 +108,38 @@ class report_table {
             ];
         }
         return \html_writer::table($table);
+    }
+
+    /**
+     * A file's name, escaped, or a notice when the viewer cannot open the file.
+     *
+     * @param \stdClass $file a row of the report, possibly marked visible = false
+     * @return string HTML
+     */
+    public static function filename(\stdClass $file): string {
+        if (isset($file->visible) && !$file->visible) {
+            return \html_writer::span(get_string('report:hiddenfile', 'tool_imageoptimizer'), 'text-muted');
+        }
+        return s($file->filename);
+    }
+
+    /**
+     * A link to the file's context, or a notice when there is none to give.
+     *
+     * @param \stdClass $file a row of the report
+     * @return string HTML
+     */
+    public static function context_link(\stdClass $file): string {
+        if (isset($file->visible) && !$file->visible) {
+            return '';
+        }
+        if (property_exists($file, 'contexturl')) {
+            $contexturl = $file->contexturl ? new \moodle_url($file->contexturl) : null;
+        } else {
+            $contexturl = \tool_imageoptimizer\report::get_context_url($file);
+        }
+        return $contexturl
+            ? \html_writer::link($contexturl, get_string('report:viewcontext', 'tool_imageoptimizer'))
+            : get_string('report:contextunavailable', 'tool_imageoptimizer');
     }
 }

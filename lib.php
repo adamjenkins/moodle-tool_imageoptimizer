@@ -31,10 +31,13 @@
  * @param context_course $context
  */
 function tool_imageoptimizer_extend_navigation_course($navigation, $course, $context) {
-    if (
-        !has_capability('tool/imageoptimizer:manageoptout', $context) ||
-        (!\tool_imageoptimizer\course_optout::is_allowed() && !\tool_imageoptimizer\course_report::is_allowed())
-    ) {
+    // Shown while optimization is still switched off too, so a teacher can opt
+    // out before the first run after the administrator switches it on.
+    $canoptout = \tool_imageoptimizer\course_optout::is_allowed() &&
+        has_capability('tool/imageoptimizer:manageoptout', $context);
+    $canviewreport = \tool_imageoptimizer\course_report::is_allowed() &&
+        has_capability('tool/imageoptimizer:viewcoursereport', $context);
+    if (!$canoptout && !$canviewreport) {
         return;
     }
     $navigation->add(
