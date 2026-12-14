@@ -10,7 +10,7 @@ Moodle's file API has no single, universal "file uploaded" event fired for
 every component, so this plugin works by polling instead of hooking upload
 events directly: a scheduled task (`tool_imageoptimizer\task\process_images`,
 runs every 15 minutes by default) scans the `files` table for image files
-above a configurable size threshold that haven't been processed yet, and:
+above a configurable file size threshold that haven't been processed yet, and:
 
 1. Resizes the image down to fit within the configured maximum
    width/height (if it's larger), preserving aspect ratio.
@@ -36,7 +36,9 @@ mimetype and on the file's actual bytes. Animated images (animated GIF, APNG,
 animated WebP) are left untouched, because re-encoding would keep only the
 first frame. Aliases, and files that aliases point at, are also left
 untouched, so those links are never turned into stale copies. Skipped files
-are still recorded, so they are not re-examined on every run.
+are still recorded, so they are not re-examined on every run. Files over
+100 MB are never selected: a file is read whole before its header is checked,
+and a file that large is not an image under the 40-megapixel limit.
 
 > **Warning:** optimization replaces the original file in every component
 > (course files, forum posts, submissions, user files) and **keeps no
@@ -72,10 +74,12 @@ Site administration → Plugins → Admin tools → Image optimizer:
 |---|---|---|
 | Enable image optimization | Master on/off switch for the scheduled task | Off |
 | Minimum file size (KB) | Only images larger than this are processed | 500 |
-| Maximum width / height (px) | Images larger than this are resized down, preserving aspect ratio | 1920 / 1080 |
+| Maximum width / height (px) | Images exceeding either dimension are resized down, preserving aspect ratio | 1920 / 1080 |
 | Compression quality (1-100) | Used when re-encoding lossy formats (JPEG/WEBP) | 80 |
 | Target format | Keep original, or convert everything to JPEG or WEBP | Keep original |
 | Allow courses to opt out | Lets teachers exclude their course from optimization | On |
+| Enable course reports | Lets teachers view and download their course report | On |
+| Excluded components | Components whose images are never optimized, chosen from a searchable list | (none) |
 
 ## Course opt-out
 
@@ -103,6 +107,35 @@ out too, when the user running the restore or import holds
 opt-out on. Backups made before 1.2.0, or
 on a site without this plugin, restore as before, and a site without this plugin
 ignores the opt-out in a backup.
+
+## Excluded components
+
+The course opt-out only reaches files that live in a course or its activities.
+Some components keep images elsewhere, or need their originals untouched on
+the whole site, for example:
+
+- drag-and-drop questions (`qtype_ddmarker`, `qtype_ddimageortext`), whose drop
+  zones are positioned in pixels of the background image, and whose question
+  banks are shared beyond the course that holds them (on Moodle 5.0 and later
+  every bank is a Question bank activity, some of them on the site's front page);
+- certificate templates (`mod_customcert`, `tool_certificate`), whose
+  backgrounds need print resolution;
+- portfolios and other plugins keeping images in user contexts, where no
+  course opt-out applies and the originals must stay as they were submitted.
+
+"Excluded components" lists such components for the whole site. Their images
+are never selected, in whatever context they are stored. The setting is a
+searchable list of the site's components, so a component cannot be mistyped;
+core subsystems are listed as "Moodle core" (for example `core_user` for
+users' private files, which the file storage records as `user`;
+`core_grades` also covers grade feedback files, stored as `grade`; and
+`core_coursecat` covers category descriptions). A plugin's subplugins are
+separate components: excluding `mod_assign` does not exclude
+`assignsubmission_file`. A component that is chosen but whose code is missing
+stays on the list, marked "not installed", so saving the settings page does
+not drop it. Files optimized before a component was chosen are not restored;
+removing a component from the list makes its images eligible again on the
+next run.
 
 ## Optimization report
 

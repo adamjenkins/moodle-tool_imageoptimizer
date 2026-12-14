@@ -63,6 +63,12 @@ if ($hassiteconfig) {
         PARAM_INT
     ));
 
+    $settings->add(new \tool_imageoptimizer\admin\setting_excludedcomponents(
+        'tool_imageoptimizer/excludedcomponents',
+        get_string('settings:excludedcomponents', 'tool_imageoptimizer'),
+        get_string('settings:excludedcomponents_desc', 'tool_imageoptimizer')
+    ));
+
     $settings->add(new admin_setting_heading(
         'tool_imageoptimizer/optimizationheading',
         get_string('settings:optimizationheading', 'tool_imageoptimizer'),
