@@ -1,25 +1,20 @@
 # Changes
 
-## v1.3.1
+## v1.4.0
 
-- Add an administrator report under Reports, showing processed files, space saved,
-  the five largest savings, the five most recent optimizations, and a CSV export.
-- Show Imagick availability and an installation suggestion in the report.
-- Add a course-level report and CSV for teachers, limited to accessible files and
-  enabled by default with an administrator setting to turn them off.
-
-## v1.3.0
-
-- New setting "Excluded components": the administrator can keep the images of whole components
-  out of optimization, wherever they are stored, for example drag-and-drop questions whose drop
-  zones depend on the background image's dimensions and whose question banks are shared beyond one
-  course, or certificate templates that need print resolution.
-  The components are chosen from a searchable list, so none can be mistyped. The list is empty
-  by default, so nothing changes until components are chosen. Images optimized before a component
-  was chosen are not restored.
-  Thanks to jsAce7 for the feature and its tests (#3).
-- Files over 100 MB are no longer selected. A huge file with an image name could exhaust the
-  memory of every cron run and stop all optimization.
-- Excluded components: grade feedback files and category descriptions can be excluded too
-  ("Moodle core: grades" and "Moodle core: coursecat"); a chosen component whose code is
-  missing stays chosen when the settings page is saved; component names are shown as text.
+- New optimization report for administrators (Reports > Image optimization report): files
+  tracked, files reduced and space saved, the five largest savings, the five most recent
+  optimizations, the full list of optimized files (sortable, paged) and a CSV download. It also
+  says whether Imagick is available, and warns when WebP is chosen but the server cannot write it.
+- New course report for teachers, on the course's Image optimization page: the same figures and
+  lists for one course, with a CSV download. Administrators can switch course reports off.
+  Non-editing teachers can read it too (new capability "View the course image optimization
+  report"); only those who can manage the course's opt-out see the opt-out form.
+- The course report names only files the viewer can open; other files are listed as "A file you
+  cannot open", in the page and the CSV. Images in a question bank need the right to view all
+  questions, and images of quiz attempts are never named. The totals count every image.
+- Built for large sites: the site totals are kept up to date by the scheduled task instead of
+  being recounted on each page view, the file lists load one page at a time, and the clean-up of
+  records of deleted files works through the table in steps. Tested with 200,000 records.
+  The upgrade adds a column and two indexes to the plugin's table.
+  Thanks to Badatos (Olivier Bado-Faustin) for the optimization report (#4).

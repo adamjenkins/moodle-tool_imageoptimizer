@@ -28,5 +28,5 @@ $plugin->component = 'tool_imageoptimizer';
 $plugin->version   = 2026121500;
 $plugin->requires  = 2025041400;
 $plugin->supported = [500, 503];
-$plugin->release   = '1.3.1';
+$plugin->release   = '1.4.0';
 $plugin->maturity  = MATURITY_STABLE;

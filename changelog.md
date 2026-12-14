@@ -2,6 +2,46 @@
 
 All notable changes to `tool_imageoptimizer` are documented here.
 
+## [1.4.0] - 2026-12-15
+
+### Added
+
+- Site report `report.php` (Reports > Image optimization report) and course report on `course.php`:
+  totals, the five largest savings, the five most recent optimizations, a CSV download, and the
+  Imagick notice. Thanks to Badatos (Olivier Bado-Faustin) for the optimization report (#4).
+- `\tool_imageoptimizer\output\files_table` (`table_sql`): the full list of optimized files, paged
+  25 rows at a time. The site list sorts on space saved and date (the indexed columns); the course
+  list sorts on every data column except the location.
+- Capability `tool/imageoptimizer:viewcoursereport` (editing teacher, teacher, manager). The course
+  page needs it or `tool/imageoptimizer:manageoptout`; the opt-out form needs the latter, the report
+  the former.
+- Column `savedbytes` on `tool_imageoptimizer_files`, backfilled by the upgrade, with indexes on
+  `savedbytes` and `timeprocessed`.
+- Cache `sitestats` (application): the site totals and short lists. `process_images` adjusts it
+  after a run that added or purged records (`report::apply_delta()`), recounting at most once a
+  day; the privacy provider invalidates it (`report::invalidate_site_stats()`, with a generation
+  number so a rebuild that raced a deletion is not stored).
+- Site report warning (`report:nowebp`) when the target format is WebP but the web server has
+  neither Imagick nor GD's `imagewebp()`.
+
+### Changed
+
+- The orphaned-record purge checks 20,000 records per run from a saved position instead of
+  anti-joining the whole table.
+- The full list fetches one page of ids from the tracking table, then joins files, contexts and
+  modules for those rows only. The course report selects the course's contexts by `path` once and
+  filters by `contextid`.
+
+### Fixed
+
+- Course report: a file whose activity no longer exists made the page throw "Invalid course module
+  ID". Test: `test_course_report_survives_a_file_of_a_missing_activity` (failed before the fix with
+  that exception, run on 5.3.2).
+- Course report: a file the viewer cannot open is shown as "A file you cannot open" in the page
+  and the CSV, after a check of the file's own area (`file_browser`, the activity's
+  visibility and separate groups for assignment submissions). Question-bank files need
+  `moodle/question:viewall` in their bank; quiz attempt files are never named.
+
 ## [1.3.0] - 2026-12-14
 
 ### Added
