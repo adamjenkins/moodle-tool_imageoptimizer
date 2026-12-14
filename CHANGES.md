@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## v1.3.1
 
 - Add an administrator report under Reports, showing processed files, space saved,
   the five largest savings, the five most recent optimizations, and a CSV export.

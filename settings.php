@@ -75,10 +75,12 @@ if ($hassiteconfig) {
         ''
     ));
 
+    $dimensionsselection = get_string('settings:dimensionsselection', 'tool_imageoptimizer');
+
     $settings->add(new admin_setting_configtext(
         'tool_imageoptimizer/maxwidth',
         get_string('settings:maxwidth', 'tool_imageoptimizer'),
-        get_string('settings:maxwidth_desc', 'tool_imageoptimizer'),
+        get_string('settings:maxwidth_desc', 'tool_imageoptimizer', $dimensionsselection),
         1920,
         PARAM_INT
     ));
@@ -86,7 +88,7 @@ if ($hassiteconfig) {
     $settings->add(new admin_setting_configtext(
         'tool_imageoptimizer/maxheight',
         get_string('settings:maxheight', 'tool_imageoptimizer'),
-        get_string('settings:maxheight_desc', 'tool_imageoptimizer'),
+        get_string('settings:maxheight_desc', 'tool_imageoptimizer', $dimensionsselection),
         1080,
         PARAM_INT
     ));
