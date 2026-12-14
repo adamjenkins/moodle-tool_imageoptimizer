@@ -70,6 +70,15 @@ Feature: Teachers can opt a course out of image optimization
     And I am on the "C1" "Course" page logged in as "teacher1"
     Then "Image optimization" "link" should not exist in current page administration
 
+  Scenario: The administrator can view the task status and open its schedule
+    Given I log in as "admin"
+    When I navigate to "Reports > Image optimization report" in site administration
+    Then I should see "Scheduled optimization task"
+    And I should see "Last run"
+    And I should see "Next run"
+    When I follow "View scheduled task"
+    Then I should see "tool_imageoptimizer\task\process_images"
+
   Scenario: Nothing is saved once the administrator disallows opt-outs
     Given I am on the "C1" "Course" page logged in as "teacher1"
     And I navigate to "Image optimization" in current page administration

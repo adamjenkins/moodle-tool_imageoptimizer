@@ -29,6 +29,35 @@ namespace tool_imageoptimizer\output;
  */
 class report_table {
     /**
+     * Render the scheduled optimization task's status.
+     *
+     * @return string
+     */
+    public static function scheduled_task(): string {
+        global $OUTPUT, $PAGE;
+
+        $classname = \tool_imageoptimizer\task\process_images::class;
+        $url = new \moodle_url('/admin/tool/task/scheduledtasks.php', ['lastchanged' => $classname]);
+        $link = \html_writer::tag('p', \html_writer::link($url, get_string('report:viewtask', 'tool_imageoptimizer')));
+        $task = \core\task\manager::get_scheduled_task($classname);
+        if (!$task) {
+            return $OUTPUT->notification(
+                get_string('report:taskmissing', 'tool_imageoptimizer'),
+                \core\output\notification::NOTIFY_WARNING
+            ) . $link;
+        }
+
+        $renderer = $PAGE->get_renderer('tool_task');
+        $table = new \html_table();
+        $table->data = [
+            [get_string('lastruntime', 'tool_task'), $renderer->last_run_time($task)],
+            [get_string('nextruntime', 'tool_task'), $renderer->next_run_time($task)],
+        ];
+        return \html_writer::tag('p', get_string('report:tasknote', 'tool_imageoptimizer')) .
+            \html_writer::table($table) . $link;
+    }
+
+    /**
      * Render summary totals.
      *
      * @param \stdClass $summary Report totals.

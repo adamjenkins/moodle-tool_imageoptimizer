@@ -67,6 +67,9 @@ echo $OUTPUT->notification(get_string('report:retention', 'tool_imageoptimizer')
 
 echo \tool_imageoptimizer\output\report_table::summary($summary);
 
+echo $OUTPUT->heading(get_string('report:task', 'tool_imageoptimizer'), 3, 'mt-3');
+echo \tool_imageoptimizer\output\report_table::scheduled_task();
+
 $sections = [
     [get_string('report:topsavings', 'tool_imageoptimizer'), \tool_imageoptimizer\report::get_top_savings()],
     [get_string('report:recent', 'tool_imageoptimizer'), \tool_imageoptimizer\report::get_recent_optimizations()],

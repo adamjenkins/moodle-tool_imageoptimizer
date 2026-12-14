@@ -82,6 +82,43 @@ final class report_test extends \advanced_testcase {
         $this->assertSame(0, (int) $summary->savedbytes);
     }
 
+    public function test_scheduled_task_status_in_report(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $PAGE->set_context(\context_system::instance());
+        $classname = '\\' . \tool_imageoptimizer\task\process_images::class;
+        $next = time() + HOURSECS;
+        $DB->set_field('task_scheduled', 'lastruntime', 0, ['classname' => $classname]);
+        $DB->set_field('task_scheduled', 'nextruntime', $next, ['classname' => $classname]);
+        $DB->set_field('task_scheduled', 'disabled', 0, ['classname' => $classname]);
+
+        $html = \tool_imageoptimizer\output\report_table::scheduled_task();
+        $this->assertStringContainsString(get_string('never'), $html);
+        $this->assertStringContainsString(userdate($next), $html);
+        $this->assertStringContainsString('scheduledtasks.php?lastchanged=', $html);
+        $this->assertStringContainsString(rawurlencode(\tool_imageoptimizer\task\process_images::class), $html);
+
+        $last = time() - HOURSECS;
+        $DB->set_field('task_scheduled', 'lastruntime', $last, ['classname' => $classname]);
+        $DB->set_field('task_scheduled', 'disabled', 1, ['classname' => $classname]);
+        $html = \tool_imageoptimizer\output\report_table::scheduled_task();
+        $this->assertStringContainsString(userdate($last), $html);
+        $this->assertStringContainsString(get_string('taskdisabled', 'tool_task'), $html);
+
+        $DB->set_field('task_scheduled', 'disabled', 0, ['classname' => $classname]);
+        $DB->set_field('task_scheduled', 'nextruntime', time() - 1, ['classname' => $classname]);
+        $this->assertStringContainsString(
+            get_string('asap', 'tool_task'),
+            \tool_imageoptimizer\output\report_table::scheduled_task()
+        );
+
+        $DB->delete_records('task_scheduled', ['classname' => $classname]);
+        $html = \tool_imageoptimizer\output\report_table::scheduled_task();
+        $this->assertStringContainsString(get_string('report:taskmissing', 'tool_imageoptimizer'), $html);
+        $this->assertStringContainsString('scheduledtasks.php?lastchanged=', $html);
+    }
+
     public function test_get_summary_only_counts_actual_size_reductions(): void {
         $this->resetAfterTest();
         $this->create_tracking_record(1, 1000, 700);

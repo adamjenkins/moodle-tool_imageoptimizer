@@ -144,7 +144,10 @@ Site administration → Reports or follow the link on the plugin settings page.
 The report also links back to the settings page. It shows the number of tracked
 files, how many were reduced in size, the total bytes saved, the five files
 with the largest savings, and the five most recent optimizations. Administrators
-can download a CSV of all tracked files that were reduced in size, with sizes
+can also see the last and next scheduled task runs and follow a link to the
+task in Moodle's scheduled tasks list. The task can run without optimizing
+images when optimization is disabled, and scheduled runs require Moodle cron.
+Administrators can download a CSV of all tracked files that were reduced in size, with sizes
 in bytes and processing dates in UTC. For each file, the report links to its
 Moodle context when available, such as a course or activity; this is not
 necessarily the exact location where the image appears. These figures cover
