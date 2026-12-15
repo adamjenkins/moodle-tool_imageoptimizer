@@ -2,16 +2,36 @@
 
 All notable changes to `tool_imageoptimizer` are documented here.
 
-## [Unreleased]
+## [1.5.0] - 2026-12-15
 
 ### Added
 
-- GD metadata-loss consent setting; suspend optimization without Imagick until consent and notify the primary administrator by email once per unresolved incident.
-- AVIF input and output (`image/avif`), animated AVIF skipped; AVIF target needs Imagick or GD AVIF support.
+- Setting `allowmetadataloss` ("Accept metadata loss when using GD", default off). Without it and
+  without Imagick in the cron PHP, `process_images` selects no files, sets `suspended`, and emails
+  the primary administrator once (`imagickmissingnotified`; a failed send is retried next run).
+  Thanks to Badatos (Olivier Bado-Faustin) for the AVIF support, the metadata preservation and the
+  Imagick safeguard (#5).
+- AVIF input and output (`image/avif`, `IMAGETYPE_AVIF`); animated AVIF (`avis` brand) is skipped;
+  the AVIF target needs Imagick or GD's `imageavif()`, and GD is used for it only with consent.
+  Site report warning `report:noavif`.
+- Site report warning `report:suspended` while the task has suspended optimization.
 
 ### Changed
 
-- Imagick keeps the EXIF, IPTC, XMP and ICC profiles when stripping; the GD fallback copies a JPEG's EXIF segment.
+- Imagick keeps the EXIF, IPTC, XMP and ICC profiles across `stripImage()`; GD copies a JPEG's
+  EXIF segment into the JPEG it writes. GPS tags are kept with the EXIF.
+- Upgrade: sites without Imagick stop optimizing until Imagick is installed or
+  `allowmetadataloss` is ticked.
+- Settings page: "Enable course reports" sits under the master switch, "Allow courses to opt out"
+  under Image selection.
+
+### Fixed
+
+- Photos could be shown sideways after optimization: the EXIF orientation was stripped and the
+  pixels were not turned. Kept now with the EXIF, and when GD writes a JPEG as another format it
+  applies the orientation to the pixels (`jpeg_orientation()`, `apply_orientation()`).
+- The decompression-bomb guard let through headers that read as 0 x 0 (pixel product 0); they
+  are now recorded and skipped before any decoder.
 
 ## [1.4.0] - 2026-12-15
 
