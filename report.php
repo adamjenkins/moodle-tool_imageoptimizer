@@ -72,6 +72,12 @@ if (
 ) {
     echo $OUTPUT->notification(get_string('report:nowebp', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_WARNING);
 }
+if (
+    get_config('tool_imageoptimizer', 'targetformat') === 'avif' &&
+    !\tool_imageoptimizer\task\process_images::can_write_avif()
+) {
+    echo $OUTPUT->notification(get_string('report:noavif', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_WARNING);
+}
 echo $OUTPUT->notification(get_string('report:retention', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_INFO);
 
 echo report_table::summary($stats->summary);

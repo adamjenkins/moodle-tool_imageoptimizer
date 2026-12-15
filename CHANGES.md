@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Suspend image optimization when Imagick is missing until an administrator explicitly accepts metadata loss with GD. Email the primary administrator once while action is needed, retrying failures.
+- AVIF support: AVIF images are optimized, and AVIF can be chosen as the target format when Imagick or GD can write it (the report warns otherwise).
+- EXIF, IPTC and XMP metadata, and the ICC profile, are now kept when images are re-optimized (GD keeps the EXIF of JPEGs).
+
 ## v1.4.0
 
 - New optimization report for administrators (Reports > Image optimization report): files

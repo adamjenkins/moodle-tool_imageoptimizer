@@ -2,6 +2,17 @@
 
 All notable changes to `tool_imageoptimizer` are documented here.
 
+## [Unreleased]
+
+### Added
+
+- GD metadata-loss consent setting; suspend optimization without Imagick until consent and notify the primary administrator by email once per unresolved incident.
+- AVIF input and output (`image/avif`), animated AVIF skipped; AVIF target needs Imagick or GD AVIF support.
+
+### Changed
+
+- Imagick keeps the EXIF, IPTC, XMP and ICC profiles when stripping; the GD fallback copies a JPEG's EXIF segment.
+
 ## [1.4.0] - 2026-12-15
 
 ### Added

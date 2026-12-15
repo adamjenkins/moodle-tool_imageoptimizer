@@ -50,10 +50,24 @@ if ($hassiteconfig) {
         0
     ));
 
+    $settings->add(new admin_setting_configcheckbox(
+        'tool_imageoptimizer/allowcoursereport',
+        get_string('settings:allowcoursereport', 'tool_imageoptimizer'),
+        get_string('settings:allowcoursereport_desc', 'tool_imageoptimizer'),
+        1
+    ));
+
     $settings->add(new admin_setting_heading(
         'tool_imageoptimizer/selectionheading',
         get_string('settings:selectionheading', 'tool_imageoptimizer'),
         ''
+    ));
+
+    $settings->add(new admin_setting_configcheckbox(
+        'tool_imageoptimizer/allowcourseoptout',
+        get_string('settings:allowcourseoptout', 'tool_imageoptimizer'),
+        get_string('settings:allowcourseoptout_desc', 'tool_imageoptimizer'),
+        1
     ));
 
     $settings->add(new admin_setting_configtext(
@@ -74,6 +88,13 @@ if ($hassiteconfig) {
         'tool_imageoptimizer/optimizationheading',
         get_string('settings:optimizationheading', 'tool_imageoptimizer'),
         ''
+    ));
+
+    $settings->add(new admin_setting_configcheckbox(
+        'tool_imageoptimizer/allowmetadataloss',
+        get_string('settings:allowmetadataloss', 'tool_imageoptimizer'),
+        get_string('settings:allowmetadataloss_desc', 'tool_imageoptimizer'),
+        0
     ));
 
     $dimensionsselection = get_string('settings:dimensionsselection', 'tool_imageoptimizer');
@@ -111,20 +132,7 @@ if ($hassiteconfig) {
             'keep' => get_string('format:keep', 'tool_imageoptimizer'),
             'jpeg' => get_string('format:jpeg', 'tool_imageoptimizer'),
             'webp' => get_string('format:webp', 'tool_imageoptimizer'),
+            'avif' => get_string('format:avif', 'tool_imageoptimizer'),
         ]
-    ));
-
-    $settings->add(new admin_setting_configcheckbox(
-        'tool_imageoptimizer/allowcourseoptout',
-        get_string('settings:allowcourseoptout', 'tool_imageoptimizer'),
-        get_string('settings:allowcourseoptout_desc', 'tool_imageoptimizer'),
-        1
-    ));
-
-    $settings->add(new admin_setting_configcheckbox(
-        'tool_imageoptimizer/allowcoursereport',
-        get_string('settings:allowcoursereport', 'tool_imageoptimizer'),
-        get_string('settings:allowcoursereport_desc', 'tool_imageoptimizer'),
-        1
     ));
 }
