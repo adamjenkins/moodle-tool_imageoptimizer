@@ -18,6 +18,7 @@
  * Scheduled task that optimizes newly uploaded image files.
  *
  * @package    tool_imageoptimizer
+ * @copyright  2026 Olivier Bado-Faustin
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
@@ -63,6 +64,9 @@ class process_images extends \core\task\scheduled_task {
      * Metadata profiles kept when Imagick strips an image.
      */
     const PRESERVED_PROFILES = ['icc', 'exif', 'iptc', 'xmp'];
+
+    /** @var bool|null whether Imagick can write AVIF, once asked */
+    private static ?bool $imagickavif = null;
 
     /**
      * Sniffed image types (getimagesizefromstring() index 2) allowed to be
@@ -114,8 +118,16 @@ class process_images extends \core\task\scheduled_task {
             if (get_config('tool_imageoptimizer', 'imagickmissingnotified')) {
                 unset_config('imagickmissingnotified', 'tool_imageoptimizer');
             }
+            if (get_config('tool_imageoptimizer', 'suspended')) {
+                unset_config('suspended', 'tool_imageoptimizer');
+            }
         } else {
             mtrace('tool_imageoptimizer: optimization suspended because Imagick is unavailable and metadata loss is not accepted.');
+            // The report shows this, so an administrator who missed the email
+            // still learns that optimization has stopped.
+            if (!get_config('tool_imageoptimizer', 'suspended')) {
+                set_config('suspended', 1, 'tool_imageoptimizer');
+            }
             if (!get_config('tool_imageoptimizer', 'imagickmissingnotified')) {
                 if ($this->send_imagick_missing_email()) {
                     set_config('imagickmissingnotified', 1, 'tool_imageoptimizer');
@@ -318,8 +330,10 @@ class process_images extends \core\task\scheduled_task {
         // an enormous canvas, and both GD and Imagick allocate memory based on
         // declared pixels rather than file size. Reject pathological images
         // up front instead of risking memory exhaustion on the cron process.
+        // A header whose dimensions cannot be read (0 x 0) is refused too:
+        // otherwise its product is 0 and any canvas would pass the guard.
         // The sniffed type must be on the allowlist too, whatever the stored
-        // mimetype claims, so only the JPEG/PNG/GIF/WebP decoders are reached.
+        // mimetype claims, so only the JPEG/PNG/GIF/WebP/AVIF decoders are reached.
         // Multi-frame images (animated GIF, APNG, animated WebP) are skipped:
         // re-encoding keeps a single frame, irreversibly losing the animation,
         // and every frame is decoded, which the pixel guard does not bound.
@@ -329,6 +343,8 @@ class process_images extends \core\task\scheduled_task {
         if (
             $imageinfo === false
             || !in_array($imageinfo[2], self::ALLOWED_IMAGETYPES, true)
+            || $imageinfo[0] < 1
+            || $imageinfo[1] < 1
             || $imageinfo[0] * $imageinfo[1] > self::MAX_PIXELS
             || self::is_multi_frame($content, $imageinfo[2])
             || !empty(get_file_storage()->get_references_by_storedfile($file))
@@ -729,7 +745,12 @@ class process_images extends \core\task\scheduled_task {
      * @return bool
      */
     protected static function imagick_can_write_avif(): bool {
-        return class_exists('Imagick') && !empty(\Imagick::queryFormats('AVIF'));
+        // Asked once per process: queryFormats() lists every coder, and a run
+        // can meet many AVIF files.
+        if (self::$imagickavif === null) {
+            self::$imagickavif = class_exists('Imagick') && !empty(\Imagick::queryFormats('AVIF'));
+        }
+        return self::$imagickavif;
     }
 
     /**
@@ -758,8 +779,25 @@ class process_images extends \core\task\scheduled_task {
      * @return string the target, with the source's EXIF segment after its SOI marker
      */
     protected static function copy_jpeg_exif(string $source, string $target): string {
-        if (substr($source, 0, 2) !== "\xFF\xD8" || substr($target, 0, 2) !== "\xFF\xD8") {
+        if (substr($target, 0, 2) !== "\xFF\xD8") {
             return $target;
+        }
+        $segment = self::find_jpeg_exif($source);
+        if ($segment === null) {
+            return $target;
+        }
+        return "\xFF\xD8" . $segment . substr($target, 2);
+    }
+
+    /**
+     * Find the EXIF (APP1) segment of a JPEG.
+     *
+     * @param string $source JPEG bytes
+     * @return string|null the whole segment, marker included, or null if there is none
+     */
+    protected static function find_jpeg_exif(string $source): ?string {
+        if (substr($source, 0, 2) !== "\xFF\xD8") {
+            return null;
         }
         $pos = 2;
         $length = strlen($source);
@@ -772,13 +810,82 @@ class process_images extends \core\task\scheduled_task {
             if ($marker === 0xE1 && substr($source, $pos + 4, 6) === "Exif\x00\x00") {
                 $segment = substr($source, $pos, 2 + $size);
                 if (strlen($segment) !== 2 + $size || strlen($segment) > 65537) {
-                    return $target;
+                    return null;
                 }
-                return "\xFF\xD8" . $segment . substr($target, 2);
+                return $segment;
             }
             $pos += 2 + $size;
         }
-        return $target;
+        return null;
+    }
+
+    /**
+     * Read the EXIF Orientation (1-8) of a JPEG.
+     *
+     * @param string $source JPEG bytes
+     * @return int the orientation, or 1 (as stored) when there is none or it cannot be read
+     */
+    protected static function jpeg_orientation(string $source): int {
+        $segment = self::find_jpeg_exif($source);
+        if ($segment === null) {
+            return 1;
+        }
+        // The TIFF header follows "FF E1", the length and "Exif\0\0".
+        $tiff = substr($segment, 10);
+        $order = substr($tiff, 0, 2);
+        if ($order === 'II') {
+            [$short, $long] = ['v', 'V'];
+        } else if ($order === 'MM') {
+            [$short, $long] = ['n', 'N'];
+        } else {
+            return 1;
+        }
+        if (strlen($tiff) < 8) {
+            return 1;
+        }
+        $ifd = unpack($long, substr($tiff, 4, 4))[1];
+        if ($ifd + 2 > strlen($tiff)) {
+            return 1;
+        }
+        $count = unpack($short, substr($tiff, $ifd, 2))[1];
+        for ($i = 0; $i < $count; $i++) {
+            $entry = $ifd + 2 + $i * 12;
+            if ($entry + 12 > strlen($tiff)) {
+                break;
+            }
+            if (unpack($short, substr($tiff, $entry, 2))[1] === 0x0112) {
+                $value = unpack($short, substr($tiff, $entry + 8, 2))[1];
+                return ($value >= 1 && $value <= 8) ? $value : 1;
+            }
+        }
+        return 1;
+    }
+
+    /**
+     * Turn GD pixels the way an EXIF Orientation says the image is displayed.
+     *
+     * @param \GdImage $image
+     * @param int $orientation EXIF Orientation, 1-8
+     * @return \GdImage the upright image (the given one is destroyed if a new one was made)
+     */
+    protected static function apply_orientation(\GdImage $image, int $orientation): \GdImage {
+        // Angles of imagerotate() are counter-clockwise. 5 and 7 are mirrored
+        // rotations: turn first, then flip.
+        $angles = [3 => 180, 5 => -90, 6 => -90, 7 => 90, 8 => 90];
+        if (isset($angles[$orientation])) {
+            $rotated = imagerotate($image, $angles[$orientation], 0);
+            if ($rotated === false) {
+                return $image;
+            }
+            imagedestroy($image);
+            $image = $rotated;
+        }
+        if ($orientation === 2 || $orientation === 5 || $orientation === 7) {
+            imageflip($image, IMG_FLIP_HORIZONTAL);
+        } else if ($orientation === 4) {
+            imageflip($image, IMG_FLIP_VERTICAL);
+        }
+        return $image;
     }
 
     /**
@@ -814,6 +921,12 @@ class process_images extends \core\task\scheduled_task {
         $image = @imagecreatefromstring($content);
         if ($image === false) {
             return null;
+        }
+        if ($format !== 'jpeg') {
+            // GD drops the EXIF Orientation, and only a JPEG gets its EXIF back
+            // (copy_jpeg_exif()): turn the pixels instead, or the photo is
+            // shown sideways or mirrored.
+            $image = self::apply_orientation($image, self::jpeg_orientation($original));
         }
 
         $width = imagesx($image);

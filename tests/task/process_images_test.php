@@ -32,6 +32,16 @@ namespace tool_imageoptimizer\task;
 #[\PHPUnit\Framework\Attributes\CoversClass(\tool_imageoptimizer\task\process_images::class)]
 final class process_images_test extends \advanced_testcase {
     /**
+     * Most tests check what optimization does, so let GD run when this PHP has
+     * no Imagick (as on CI). Tests of the Imagick gate unset this themselves.
+     */
+    protected function setUp(): void {
+        parent::setUp();
+        $this->resetAfterTest();
+        set_config('allowmetadataloss', 1, 'tool_imageoptimizer');
+    }
+
+    /**
      * Build a solid-colour PNG of the given dimensions, large enough that
      * GD/Imagick re-encoding will reliably shrink it.
      *
@@ -399,7 +409,14 @@ final class process_images_test extends \advanced_testcase {
 
             /**
              * Record an Imagick encoding attempt.
-             * {@inheritDoc}
+             *
+             * @param string $content
+             * @param string $format
+             * @param int $maxwidth
+             * @param int $maxheight
+             * @param int $quality
+             * @param string|null $inputformat
+             * @return string|null
              */
             protected function optimize_with_imagick(
                 string $content,
@@ -415,7 +432,13 @@ final class process_images_test extends \advanced_testcase {
 
             /**
              * Record a GD encoding attempt.
-             * {@inheritDoc}
+             *
+             * @param string $content
+             * @param string $format
+             * @param int $maxwidth
+             * @param int $maxheight
+             * @param int $quality
+             * @return string|null
              */
             protected function optimize_with_gd(
                 string $content,
@@ -1442,5 +1465,167 @@ final class process_images_test extends \advanced_testcase {
         $this->assertFalse($events[1]->other['optout']);
         $this->assertEquals(\context_course::instance($course->id), $events[0]->get_context());
         $this->assertStringContainsString('out of', $events[0]->get_description());
+    }
+
+    /**
+     * Build a JPEG of the given size carrying an EXIF Orientation tag.
+     *
+     * @param int $width stored width
+     * @param int $height stored height
+     * @param int $orientation EXIF Orientation, 1-8
+     * @param bool $bigendian write the TIFF header as MM (true) or II (false)
+     * @return string JPEG bytes
+     */
+    private function make_oriented_jpeg(int $width, int $height, int $orientation, bool $bigendian = true): string {
+        $image = imagecreatetruecolor($width, $height);
+        ob_start();
+        imagejpeg($image, null, 90);
+        $jpeg = ob_get_clean();
+        imagedestroy($image);
+        [$s, $l] = $bigendian ? ['n', 'N'] : ['v', 'V'];
+        $tiff = ($bigendian ? "MM" : "II") . pack($s, 42) . pack($l, 8)
+            . pack($s, 1)
+            . pack($s, 0x0112) . pack($s, 3) . pack($l, 1) . pack($s, $orientation) . "\x00\x00"
+            . pack($l, 0);
+        $exif = "Exif\x00\x00" . $tiff;
+        return "\xFF\xD8\xFF\xE1" . pack('n', strlen($exif) + 2) . $exif . substr($jpeg, 2);
+    }
+
+    public function test_jpeg_orientation_reads_both_byte_orders(): void {
+        $task = new process_images();
+        $this->assertSame(6, $this->call_protected($task, 'jpeg_orientation', [$this->make_oriented_jpeg(4, 2, 6)]));
+        $this->assertSame(8, $this->call_protected($task, 'jpeg_orientation', [$this->make_oriented_jpeg(4, 2, 8, false)]));
+        $this->assertSame(1, $this->call_protected($task, 'jpeg_orientation', [$this->make_png(4, 2)]));
+    }
+
+    /**
+     * GD drops the EXIF Orientation when it writes another format, so a phone
+     * photo stored sideways (orientation 6) must have its pixels turned.
+     */
+    public function test_optimize_with_gd_turns_an_oriented_jpeg_written_as_another_format(): void {
+        $task = new process_images();
+        $source = $this->make_oriented_jpeg(40, 20, 6);
+
+        $png = $this->call_protected($task, 'optimize_with_gd', [$source, 'png', 1000, 1000, 80]);
+        $this->assertNotNull($png);
+        $info = getimagesizefromstring($png);
+        $this->assertSame([20, 40], [$info[0], $info[1]]);
+
+        // A JPEG keeps its EXIF (and so its orientation): the pixels stay as stored.
+        $jpeg = $this->call_protected($task, 'optimize_with_gd', [$source, 'jpeg', 1000, 1000, 80]);
+        $info = getimagesizefromstring($jpeg);
+        $this->assertSame([40, 20], [$info[0], $info[1]]);
+        $this->assertSame(6, $this->call_protected($task, 'jpeg_orientation', [$jpeg]));
+    }
+
+    /**
+     * A header whose dimensions read as 0 x 0 gives a pixel product of 0, so the
+     * decompression-bomb guard must refuse it before any decoder is reached.
+     */
+    public function test_optimize_file_refuses_a_header_without_dimensions(): void {
+        global $DB;
+        $image = imagecreatetruecolor(8, 8);
+        ob_start();
+        imagepng($image);
+        $png = ob_get_clean();
+        imagedestroy($image);
+        // Overwrite the IHDR width and height with zeros.
+        $content = substr($png, 0, 16) . pack('NN', 0, 0) . substr($png, 24);
+        $file = get_file_storage()->create_file_from_string([
+            'contextid' => \context_system::instance()->id,
+            'component' => 'tool_imageoptimizer_test',
+            'filearea' => 'test',
+            'itemid' => 0,
+            'filepath' => '/',
+            'filename' => 'zero.png',
+        ], $content);
+        $task = new class extends process_images {
+            /** @var int decoder calls */
+            public int $calls = 0;
+
+            /**
+             * Count an Imagick attempt.
+             *
+             * @param string $content
+             * @param string $format
+             * @param int $maxwidth
+             * @param int $maxheight
+             * @param int $quality
+             * @param string|null $inputformat
+             * @return string|null
+             */
+            protected function optimize_with_imagick(
+                string $content,
+                string $format,
+                int $maxwidth,
+                int $maxheight,
+                int $quality,
+                ?string $inputformat = null
+            ): ?string {
+                $this->calls++;
+                return null;
+            }
+
+            /**
+             * Count a GD attempt.
+             *
+             * @param string $content
+             * @param string $format
+             * @param int $maxwidth
+             * @param int $maxheight
+             * @param int $quality
+             * @return string|null
+             */
+            protected function optimize_with_gd(
+                string $content,
+                string $format,
+                int $maxwidth,
+                int $maxheight,
+                int $quality
+            ): ?string {
+                $this->calls++;
+                return null;
+            }
+        };
+
+        $this->call_protected($task, 'optimize_file', [$file]);
+        $this->assertSame(0, $task->calls, 'A decoder was reached for a 0 x 0 header.');
+        $row = $DB->get_record('tool_imageoptimizer_files', ['pathnamehash' => $file->get_pathnamehash()]);
+        $this->assertNotFalse($row);
+        $this->assertEquals($row->originalsize, $row->optimizedsize);
+    }
+
+    /**
+     * The report learns of a suspension from a flag the task keeps, whether or
+     * not the email went out, and the flag clears once optimization can run.
+     */
+    public function test_suspension_flag_follows_the_imagick_gate(): void {
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        unset_config('allowmetadataloss', 'tool_imageoptimizer');
+        $task = new class extends process_images {
+            /**
+             * Simulate a cron PHP without Imagick.
+             * @return bool
+             */
+            protected function imagick_available(): bool {
+                return false;
+            }
+
+            /**
+             * Simulate an email that could not be sent.
+             * @return bool
+             */
+            protected function send_imagick_missing_email(): bool {
+                return false;
+            }
+        };
+        $this->expectOutputRegex('/optimization suspended/');
+
+        $task->execute();
+        $this->assertEquals(1, get_config('tool_imageoptimizer', 'suspended'));
+
+        set_config('allowmetadataloss', 1, 'tool_imageoptimizer');
+        $task->execute();
+        $this->assertFalse(get_config('tool_imageoptimizer', 'suspended'));
     }
 }

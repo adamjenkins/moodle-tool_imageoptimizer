@@ -78,6 +78,13 @@ if (
 ) {
     echo $OUTPUT->notification(get_string('report:noavif', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_WARNING);
 }
+if (
+    get_config('tool_imageoptimizer', 'enabled') &&
+    get_config('tool_imageoptimizer', 'suspended') &&
+    !get_config('tool_imageoptimizer', 'allowmetadataloss')
+) {
+    echo $OUTPUT->notification(get_string('report:suspended', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_WARNING);
+}
 echo $OUTPUT->notification(get_string('report:retention', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_INFO);
 
 echo report_table::summary($stats->summary);

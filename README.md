@@ -35,13 +35,22 @@ Imagick is used when available. If it is unavailable in the cron PHP
 environment, optimization is suspended and the primary site administrator is
 emailed once, until Imagick becomes available or metadata loss is explicitly
 accepted in the settings. A failed email is retried on the next run. Other
-scheduled housekeeping continues while optimization is suspended.
+scheduled housekeeping continues while optimization is suspended, and the
+optimization report shows a warning for as long as it lasts.
 
-GD can remove metadata, including EXIF orientation and location and colour
-profiles. With the administrator's consent, GD is used when Imagick is
-unavailable, or when Imagick cannot encode AVIF but GD can. Without consent,
-the latter files are left untouched. Imagick's ability to preserve profiles
-also depends on the output format and installed libraries.
+GD can remove metadata, including EXIF location and colour profiles. With the
+administrator's consent, GD is used when Imagick is unavailable, or when
+Imagick cannot encode AVIF but GD can. Without consent, the latter files are
+left untouched. GD copies a JPEG's EXIF into a JPEG it writes; when it writes a
+JPEG as another format, it turns the pixels the way the EXIF orientation says,
+so photos are not shown sideways. Imagick's ability to preserve profiles also
+depends on the output format and installed libraries.
+
+The EXIF, IPTC and XMP metadata of an image are kept as they were uploaded
+(Moodle itself does not remove them either), and that includes any GPS
+location a camera or phone wrote into a photo. Versions before 1.5.0 removed
+this metadata as a side effect, and with it the EXIF orientation, so some
+photos could be shown sideways after optimization.
 
 Only JPEG, PNG, GIF, WebP and AVIF files are processed, checked both on the stored
 mimetype and on the file's actual bytes. Animated images (animated GIF, APNG,
