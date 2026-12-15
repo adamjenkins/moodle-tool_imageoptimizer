@@ -135,4 +135,14 @@ if ($hassiteconfig) {
             'avif' => get_string('format:avif', 'tool_imageoptimizer'),
         ]
     ));
+
+    $reoptimizationurl = new moodle_url('/admin/tool/imageoptimizer/report.php', ['reoptimize' => 1]);
+    $settings->add(new admin_setting_heading(
+        'tool_imageoptimizer/reoptimization',
+        '',
+        html_writer::tag('p', get_string('settings:reoptimizationdesc', 'tool_imageoptimizer')) .
+        html_writer::link($reoptimizationurl, get_string('report:reoptimize', 'tool_imageoptimizer'), [
+            'class' => 'btn btn-secondary',
+        ])
+    ));
 }

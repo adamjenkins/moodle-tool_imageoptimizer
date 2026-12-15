@@ -38,9 +38,6 @@ namespace tool_imageoptimizer;
  * - context links are built from joined columns, with no query per row.
  */
 class report {
-    /** Number of files in the "top savings" and "most recent" lists. */
-    const LIST_SIZE = 5;
-
     /** Cache key of the site totals. */
     const CACHE_KEY = 'site';
 
@@ -90,9 +87,9 @@ class report {
     }
 
     /**
-     * The site totals and lists, from the cache, computed once if the cache is empty.
+     * The site totals, from the cache, computed once if the cache is empty.
      *
-     * @return \stdClass with summary, topsavings, recent and timebuilt.
+     * @return \stdClass with summary and timebuilt.
      */
     public static function get_site_stats(): \stdClass {
         $stats = \cache::make('tool_imageoptimizer', 'sitestats')->get(self::CACHE_KEY);
@@ -103,23 +100,21 @@ class report {
     }
 
     /**
-     * Recount the site totals from the table, refresh the lists and store them in the cache.
+     * Recount the site totals from the table and store them in the cache.
      *
-     * @return \stdClass with summary, topsavings, recent and timebuilt.
+     * @return \stdClass with summary and timebuilt.
      */
     public static function rebuild_site_stats(): \stdClass {
         $generation = self::get_generation();
         $stats = (object) [
             'summary' => self::get_summary(),
-            'topsavings' => [],
-            'recent' => [],
             'timebuilt' => time(),
         ];
         return self::store($stats, $generation);
     }
 
     /**
-     * Adjust the cached totals by what a task run changed, and refresh the two short lists.
+     * Adjust the cached totals by what a task run changed.
      *
      * Recounts from the table instead when there is nothing cached, or the cached
      * totals are older than STATS_MAX_AGE.
@@ -127,7 +122,7 @@ class report {
      * @param int $tracked change in the number of tracking rows
      * @param int $optimized change in the number of rows with a saving
      * @param int $savedbytes change in the bytes saved
-     * @return \stdClass with summary, topsavings, recent and timebuilt.
+     * @return \stdClass with summary and timebuilt.
      */
     public static function apply_delta(int $tracked, int $optimized, int $savedbytes): \stdClass {
         $generation = self::get_generation();
@@ -144,21 +139,19 @@ class report {
     }
 
     /**
-     * Refresh the short lists and store the stats, unless they were invalidated meanwhile.
+     * Store the stats unless they were invalidated meanwhile.
      *
-     * @param \stdClass $stats the stats to store; its lists are refreshed here
+     * @param \stdClass $stats the stats to store
      * @param int $generation the generation read before the totals were computed
      * @return \stdClass the stats
      */
     protected static function store(\stdClass $stats, int $generation): \stdClass {
-        $stats->topsavings = array_values(self::get_top_savings());
-        $stats->recent = array_values(self::get_recent_optimizations());
+        unset($stats->topsavings, $stats->recent);
         $cache = \cache::make('tool_imageoptimizer', 'sitestats');
         if (self::get_generation() === $generation) {
             $cache->set(self::CACHE_KEY, $stats);
         } else {
-            // Rows were deleted while these were computed (a privacy request): they may
-            // still name the deleted files, so do not keep them.
+            // Rows were deleted while these totals were computed, so do not keep them.
             $cache->delete(self::CACHE_KEY);
         }
         return $stats;
@@ -303,24 +296,6 @@ class report {
     public static function get_files(array $sortcolumns, int $limitfrom, int $limitnum): array {
         $order = self::order_sql($sortcolumns, self::SITE_SORT_COLUMNS);
         return array_map([self::class, 'prepare_row'], self::get_page('', [], $order, $limitfrom, $limitnum));
-    }
-
-    /**
-     * Get the five tracked files with the largest savings (index on savedbytes).
-     *
-     * @return \stdClass[] Files ordered by savings, then tracking ID.
-     */
-    public static function get_top_savings(): array {
-        return self::get_files(['savedbytes' => SORT_DESC], 0, self::LIST_SIZE);
-    }
-
-    /**
-     * Get the five most recently optimized files (index on timeprocessed).
-     *
-     * @return \stdClass[] Files ordered by processing time, then tracking ID.
-     */
-    public static function get_recent_optimizations(): array {
-        return self::get_files(['timeprocessed' => SORT_DESC], 0, self::LIST_SIZE);
     }
 
     /**

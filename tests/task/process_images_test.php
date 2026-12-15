@@ -235,6 +235,187 @@ final class process_images_test extends \advanced_testcase {
         $this->assertSame(0, $DB->count_records('tool_imageoptimizer_files'));
     }
 
+    public function test_manual_reoptimization_preserves_history_and_respects_exclusions(): void {
+        global $DB;
+        $this->resetAfterTest();
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        set_config('allowmetadataloss', 1, 'tool_imageoptimizer');
+        set_config('minsizekb', 100000, 'tool_imageoptimizer');
+        set_config('maxwidth', 150, 'tool_imageoptimizer');
+        set_config('maxheight', 150, 'tool_imageoptimizer');
+        set_config('quality', 70, 'tool_imageoptimizer');
+        set_config('targetformat', 'jpeg', 'tool_imageoptimizer');
+        set_config('excludedcomponents', 'tool_imageoptimizer_excluded', 'tool_imageoptimizer');
+        $this->assertSame('empty', process_images::start_reoptimization());
+
+        $fs = get_file_storage();
+        $context = \context_system::instance();
+        $create = function (
+            string $filename,
+            string $component,
+            string $content,
+            int $saving,
+            ?\context $filecontext = null
+        ) use (
+            $DB,
+            $fs,
+            $context
+        ) {
+            $filecontext = $filecontext ?? $context;
+            $file = $fs->create_file_from_string([
+                'contextid' => $filecontext->id,
+                'component' => $component,
+                'filearea' => 'test',
+                'itemid' => 0,
+                'filepath' => '/',
+                'filename' => $filename,
+            ], $content);
+            $size = $file->get_filesize();
+            $DB->insert_record('tool_imageoptimizer_files', (object) [
+                'pathnamehash' => $file->get_pathnamehash(),
+                'contextid' => $filecontext->id,
+                'component' => $component,
+                'filearea' => 'test',
+                'itemid' => 0,
+                'userid' => null,
+                'filename' => $filename,
+                'mimetype' => 'image/png',
+                'originalsize' => $size + $saving,
+                'optimizedsize' => $size,
+                'savedbytes' => $saving,
+                'timeprocessed' => 100,
+            ]);
+            return $file;
+        };
+        $image = $this->make_png(400, 300);
+        $reduced = $create('reduced.png', 'tool_imageoptimizer_test', $image, 1000);
+        $unchanged = $create('unchanged.png', 'tool_imageoptimizer_test', $image, 0);
+        $tiny = $create('tiny.png', 'tool_imageoptimizer_test', $this->make_solid_png(1, 1), 0);
+        $excluded = $create('excluded.png', 'tool_imageoptimizer_excluded', $image, 0);
+        $replaced = $create('replaced.png', 'tool_imageoptimizer_test', $image, 1000);
+        $replaced->delete();
+        $neworiginal = $this->make_png(500, 350);
+        $replaced = $fs->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'tool_imageoptimizer_test',
+            'filearea' => 'test',
+            'itemid' => 0,
+            'filepath' => '/',
+            'filename' => 'replaced.png',
+        ], $neworiginal);
+        $course = $this->getDataGenerator()->create_course();
+        $coursefile = $create('course.png', 'tool_imageoptimizer_test', $image, 0, \context_course::instance($course->id));
+        set_config('allowcourseoptout', 1, 'tool_imageoptimizer');
+        \tool_imageoptimizer\course_optout::set_opted_out($course->id, true);
+        $task = new class extends process_images {
+            /**
+             * Use GD to make this test independent of Imagick.
+             * @return bool
+             */
+            protected function imagick_available(): bool {
+                return false;
+            }
+
+            /**
+             * Simulate successful warning delivery.
+             * @return bool
+             */
+            protected function send_imagick_missing_email(): bool {
+                return true;
+            }
+        };
+
+        // Changing the target alone does not revisit tracked files.
+        $task->execute();
+        $this->assertSame($image, $fs->get_file_by_id($reduced->get_id())->get_content());
+        $this->assertSame('started', process_images::start_reoptimization());
+        $this->assertSame('active', process_images::start_reoptimization());
+
+        // A newly tracked file is not part of this already queued pass.
+        $late = $create('late.png', 'tool_imageoptimizer_test', $image, 0);
+        $before = \tool_imageoptimizer\report::rebuild_site_stats()->summary;
+        $this->assertSame(7, $before->filestracked);
+        $this->assertSame(2, $before->filesoptimized);
+        $this->assertSame(2000, $before->savedbytes);
+
+        set_config('enabled', 0, 'tool_imageoptimizer');
+        $task->execute();
+        $this->assertNotFalse(get_config('tool_imageoptimizer', 'reoptimization'));
+        $this->assertSame($image, $fs->get_file_by_id($reduced->get_id())->get_content());
+
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        set_config('allowmetadataloss', 0, 'tool_imageoptimizer');
+        $this->expectOutputRegex('/optimization suspended because Imagick is unavailable/');
+        $task->execute();
+        $this->assertNotFalse(get_config('tool_imageoptimizer', 'reoptimization'));
+        $this->assertSame($image, $fs->get_file_by_id($reduced->get_id())->get_content());
+        set_config('allowmetadataloss', 1, 'tool_imageoptimizer');
+        $task->execute();
+        $this->assertFalse(get_config('tool_imageoptimizer', 'reoptimization'));
+
+        $newreduced = $fs->get_file($context->id, 'tool_imageoptimizer_test', 'test', 0, '/', 'reduced.png');
+        $newunchanged = $fs->get_file($context->id, 'tool_imageoptimizer_test', 'test', 0, '/', 'unchanged.png');
+        $this->assertSame('image/jpeg', $newreduced->get_mimetype());
+        $this->assertSame('image/jpeg', $newunchanged->get_mimetype());
+        $this->assertLessThan(strlen($image), $newreduced->get_filesize());
+        $this->assertSame($image, $fs->get_file_by_id($excluded->get_id())->get_content());
+        $this->assertSame($image, $fs->get_file_by_id($coursefile->get_id())->get_content());
+        $this->assertSame($image, $fs->get_file_by_id($late->get_id())->get_content());
+        $this->assertSame($tiny->get_content(), $fs->get_file_by_id($tiny->get_id())->get_content());
+
+        $first = $DB->get_record('tool_imageoptimizer_files', ['pathnamehash' => $reduced->get_pathnamehash()], '*', MUST_EXIST);
+        $second = $DB->get_record('tool_imageoptimizer_files', ['pathnamehash' => $unchanged->get_pathnamehash()], '*', MUST_EXIST);
+        $third = $DB->get_record('tool_imageoptimizer_files', ['pathnamehash' => $replaced->get_pathnamehash()], '*', MUST_EXIST);
+        $this->assertEquals(strlen($image) + 1000, $first->originalsize);
+        $this->assertEquals(strlen($image) + 1000 - $newreduced->get_filesize(), $first->savedbytes);
+        $this->assertEquals(strlen($image) - $newunchanged->get_filesize(), $second->savedbytes);
+        $this->assertEquals(strlen($neworiginal), $third->originalsize);
+        $summary = \tool_imageoptimizer\report::get_site_stats()->summary;
+        $this->assertSame(7, $summary->filestracked);
+        $this->assertSame(3, $summary->filesoptimized);
+        $this->assertSame((int) $first->savedbytes + (int) $second->savedbytes + (int) $third->savedbytes, $summary->savedbytes);
+
+        // The completed pass is not repeated automatically.
+        $hash = $newreduced->get_contenthash();
+        $task->execute();
+        $this->assertSame($hash, $fs->get_file_by_id($newreduced->get_id())->get_contenthash());
+    }
+
+    public function test_reoptimization_advances_by_window_and_stops_at_snapshot(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $fs = get_file_storage();
+        $create = function (string $name) use ($DB, $fs): int {
+            $file = $fs->create_file_from_string($this->file_record($name, 'image/png'), 'not an image');
+            return $DB->insert_record('tool_imageoptimizer_files', (object) [
+                'pathnamehash' => $file->get_pathnamehash(),
+                'contextid' => $file->get_contextid(),
+                'component' => $file->get_component(),
+                'filearea' => $file->get_filearea(),
+                'itemid' => $file->get_itemid(),
+                'filename' => $name,
+                'mimetype' => 'image/png',
+                'originalsize' => $file->get_filesize(),
+                'optimizedsize' => $file->get_filesize(),
+                'savedbytes' => 0,
+                'timeprocessed' => 100,
+            ]);
+        };
+        $firstid = $create('first.png');
+        $lastid = $create('second.png');
+        $this->assertSame('started', process_images::start_reoptimization());
+        $create('later.png');
+        $task = new process_images();
+
+        $this->call_protected($task, 'process_reoptimization', [1]);
+        $state = json_decode(get_config('tool_imageoptimizer', 'reoptimization'));
+        $this->assertSame($firstid, $state->cursor);
+        $this->assertSame($lastid, $state->lastid);
+
+        $this->call_protected($task, 'process_reoptimization', [1]);
+        $this->assertFalse(get_config('tool_imageoptimizer', 'reoptimization'));
+    }
+
     public function test_missing_imagick_requires_consent_and_notifies_once(): void {
         global $CFG, $DB;
         $this->resetAfterTest();

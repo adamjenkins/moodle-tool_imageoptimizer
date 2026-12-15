@@ -133,19 +133,33 @@ final class report_test extends \advanced_testcase {
         $this->assertSame(300, (int) $summary->savedbytes);
     }
 
-    public function test_get_top_savings(): void {
+    public function test_cached_totals_drop_legacy_short_lists_when_updated(): void {
+        $this->resetAfterTest();
+        $stats = report::rebuild_site_stats();
+        $stats->topsavings = [(object) ['filename' => 'old.jpg']];
+        $stats->recent = [(object) ['filename' => 'old.jpg']];
+        \cache::make('tool_imageoptimizer', 'sitestats')->set(report::CACHE_KEY, $stats);
+
+        $updated = report::apply_delta(1, 1, 100);
+        $this->assertSame(1, $updated->summary->filestracked);
+        $this->assertSame(100, $updated->summary->savedbytes);
+        $this->assertObjectNotHasProperty('topsavings', $updated);
+        $this->assertObjectNotHasProperty('recent', report::get_site_stats());
+    }
+
+    public function test_get_files_sorted_by_savings(): void {
         $this->resetAfterTest();
 
-        $this->assertSame([], report::get_top_savings());
+        $this->assertSame([], report::get_files(['savedbytes' => SORT_DESC], 0, 5));
         $this->create_tracking_record(13, 10000, 10000);
         $this->create_tracking_record(14, 10000, 10001);
-        $this->assertSame([], report::get_top_savings());
+        $this->assertSame([], report::get_files(['savedbytes' => SORT_DESC], 0, 5));
 
         for ($i = 1; $i <= 12; $i++) {
             $this->create_tracking_record($i, 1000, 1000 - $i * 10);
         }
 
-        $files = array_values(report::get_top_savings());
+        $files = report::get_files(['savedbytes' => SORT_DESC], 0, 5);
 
         $this->assertCount(5, $files);
         $this->assertSame(
@@ -157,11 +171,11 @@ final class report_test extends \advanced_testcase {
         $this->assertSame(120, (int) $files[0]->savedbytes);
     }
 
-    public function test_get_recent_optimizations(): void {
+    public function test_get_files_sorted_by_date(): void {
         global $DB;
         $this->resetAfterTest();
 
-        $this->assertSame([], report::get_recent_optimizations());
+        $this->assertSame([], report::get_files(['timeprocessed' => SORT_DESC], 0, 5));
         for ($i = 1; $i <= 8; $i++) {
             $this->create_tracking_record($i, 1000, 900);
             $DB->set_field('tool_imageoptimizer_files', 'timeprocessed', 1000 + $i, ['filename' => "image{$i}.jpg"]);
@@ -170,7 +184,7 @@ final class report_test extends \advanced_testcase {
         $this->create_tracking_record(9, 10000, 10000);
         $this->create_tracking_record(10, 10000, 10001);
 
-        $files = array_values(report::get_recent_optimizations());
+        $files = report::get_files(['timeprocessed' => SORT_DESC], 0, 5);
 
         $this->assertSame(
             ['image8.jpg', 'image7.jpg', 'image6.jpg', 'image5.jpg', 'image4.jpg'],
@@ -235,17 +249,17 @@ final class report_test extends \advanced_testcase {
         ], 'image contents');
         $this->create_tracking_record(1, 1000, 100, $file);
 
-        $tracking = array_values(report::get_top_savings())[0];
+        $tracking = report::get_files(['savedbytes' => SORT_DESC], 0, 1)[0];
         $this->assertEquals($context->get_url(), report::get_context_url($tracking));
         $this->assertSame($context->get_url()->out(false), report::format_export_row($tracking)[1]);
 
         $DB->set_field('tool_imageoptimizer_files', 'contextid', 999999999);
-        $tracking = array_values(report::get_top_savings())[0];
+        $tracking = report::get_files(['savedbytes' => SORT_DESC], 0, 1)[0];
         $this->assertNull(report::get_context_url($tracking));
 
         $DB->set_field('tool_imageoptimizer_files', 'contextid', $context->id);
         $file->delete();
-        $tracking = array_values(report::get_top_savings())[0];
+        $tracking = report::get_files(['savedbytes' => SORT_DESC], 0, 1)[0];
         $this->assertNull(report::get_context_url($tracking));
     }
 
@@ -307,9 +321,9 @@ final class report_test extends \advanced_testcase {
         // Editing teachers can view their own course's hidden activities; the file the
         // file browser does not serve is listed without its name.
         $this->assertEqualsCanonicalizing(['photo0.jpg', 'photo2.jpg'], $this->visible_names(
-            course_report::get_top_savings($context)
+            course_report::get_files($context, ['savedbytes' => SORT_DESC], 0, 5)
         ));
-        $this->assertSame(1, $this->hidden_count(course_report::get_top_savings($context)));
+        $this->assertSame(1, $this->hidden_count(course_report::get_files($context, ['savedbytes' => SORT_DESC], 0, 5)));
         $export = iterator_to_array(course_report::get_optimized_files($context), false);
         $this->assertCount(3, $export);
         $this->assertEqualsCanonicalizing(['photo0.jpg', 'photo2.jpg'], $this->visible_names($export));
@@ -375,11 +389,11 @@ final class report_test extends \advanced_testcase {
         $this->assertSame(280, $summary->savedbytes);
         $this->assertSame(
             ['photo7.jpg', 'photo6.jpg', 'photo5.jpg', 'photo4.jpg', 'photo3.jpg'],
-            $this->visible_names(course_report::get_top_savings($coursecontext))
+            $this->visible_names(course_report::get_files($coursecontext, ['savedbytes' => SORT_DESC], 0, 5))
         );
         $this->assertSame(
             ['photo1.jpg', 'photo2.jpg', 'photo3.jpg', 'photo4.jpg', 'photo5.jpg'],
-            $this->visible_names(course_report::get_recent_optimizations($coursecontext))
+            $this->visible_names(course_report::get_files($coursecontext, ['timeprocessed' => SORT_DESC], 0, 5))
         );
         $this->assertCount(7, iterator_to_array(course_report::get_optimized_files($coursecontext), false));
 
@@ -432,8 +446,10 @@ final class report_test extends \advanced_testcase {
 
         $this->setUser($teacher);
         $coursecontext = \context_course::instance($course->id);
-        $this->assertSame(['submission0.jpg'], $this->visible_names(course_report::get_top_savings($coursecontext)));
-        $this->assertSame(1, $this->hidden_count(course_report::get_top_savings($coursecontext)));
+        $this->assertSame(['submission0.jpg'], $this->visible_names(
+            course_report::get_files($coursecontext, ['savedbytes' => SORT_DESC], 0, 5)
+        ));
+        $this->assertSame(1, $this->hidden_count(course_report::get_files($coursecontext, ['savedbytes' => SORT_DESC], 0, 5)));
         $export = iterator_to_array(course_report::get_optimized_files($coursecontext), false);
         $this->assertSame(['submission0.jpg'], $this->visible_names($export));
 
@@ -462,7 +478,7 @@ final class report_test extends \advanced_testcase {
         $this->create_tracking_record(1, 1000, 100, $foreign);
 
         $this->setUser($teacher);
-        $rows = course_report::get_top_savings(\context_course::instance($course->id));
+        $rows = course_report::get_files(\context_course::instance($course->id), ['savedbytes' => SORT_DESC], 0, 5);
         $this->assertCount(1, $rows);
         $this->assertSame(1, $this->hidden_count($rows));
     }
@@ -494,12 +510,14 @@ final class report_test extends \advanced_testcase {
 
         $coursecontext = \context_course::instance($course->id);
         $this->setUser($teacher);
-        $this->assertSame(['diagram.png'], $this->visible_names(course_report::get_top_savings($coursecontext)));
+        $this->assertSame(['diagram.png'], $this->visible_names(
+            course_report::get_files($coursecontext, ['savedbytes' => SORT_DESC], 0, 5)
+        ));
 
         $roleid = $DB->get_field('role', 'id', ['shortname' => 'teacher'], MUST_EXIST);
         assign_capability('moodle/question:viewall', CAP_PROHIBIT, $roleid, $context->id, true);
         $this->setUser($viewer);
-        $this->assertSame(1, $this->hidden_count(course_report::get_top_savings($coursecontext)));
+        $this->assertSame(1, $this->hidden_count(course_report::get_files($coursecontext, ['savedbytes' => SORT_DESC], 0, 5)));
     }
 
     /**
@@ -529,7 +547,7 @@ final class report_test extends \advanced_testcase {
         rebuild_course_cache($course->id, true);
 
         $this->setUser($teacher);
-        $rows = course_report::get_top_savings(\context_course::instance($course->id));
+        $rows = course_report::get_files(\context_course::instance($course->id), ['savedbytes' => SORT_DESC], 0, 5);
         $this->assertCount(1, $rows);
         $this->assertSame(1, $this->hidden_count($rows));
     }
@@ -579,7 +597,7 @@ final class report_test extends \advanced_testcase {
 
         $this->setUser($teacher);
         $this->assertTrue(has_capability('moodle/question:viewall', $context));
-        $rows = course_report::get_top_savings(\context_course::instance($course->id));
+        $rows = course_report::get_files(\context_course::instance($course->id), ['savedbytes' => SORT_DESC], 0, 5);
         $this->assertCount(1, $rows);
         $this->assertSame(1, $this->hidden_count($rows));
     }
@@ -610,7 +628,7 @@ final class report_test extends \advanced_testcase {
             'timeprocessed' => 1000,
         ];
 
-        $html = \tool_imageoptimizer\output\report_table::files([$file]);
+        $html = \tool_imageoptimizer\output\report_table::filename($file);
         $this->assertStringNotContainsString('<script>', $html);
         $this->assertStringContainsString('&lt;script&gt;', $html);
     }

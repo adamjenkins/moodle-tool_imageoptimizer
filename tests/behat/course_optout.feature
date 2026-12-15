@@ -76,10 +76,25 @@ Feature: Teachers can opt a course out of image optimization
     Given I log in as "admin"
     When I navigate to "Reports > Image optimization report" in site administration
     Then I should see "Scheduled optimization task"
+    And I should see "All optimized files"
+    And I should not see "Top 5 files by space saved"
+    And I should not see "Five most recent optimizations"
     And I should see "Last run"
     And I should see "Next run"
     When I follow "View scheduled task"
     Then "process_images" "text" should exist in the "tr.table-primary" "css_element"
+
+  Scenario: The administrator must confirm a manual reoptimization
+    Given I log in as "admin"
+    And I navigate to "Plugins > Admin tools > Image optimizer" in site administration
+    And I should see "Save any changes to the settings before re-running image optimization."
+    When I follow "Re-run image optimization"
+    Then I should see "Re-encoding an already optimized image may further reduce its quality or remove metadata"
+    When I press "Cancel"
+    Then I should see "Scheduled optimization task"
+    When I follow "Re-run image optimization"
+    And I press "Re-run image optimization"
+    Then I should see "There are no previously examined images to re-evaluate."
 
   Scenario: Nothing is saved once the administrator disallows opt-outs
     Given I am on the "C1" "Course" page logged in as "teacher1"
@@ -101,5 +116,7 @@ Feature: Teachers can opt a course out of image optimization
     When I navigate to "Image optimization" in current page administration
     Then I should see "Course image optimization report"
     And I should see "All optimized files"
+    And I should not see "Top 5 files by space saved"
+    And I should not see "Five most recent optimizations"
     And "Do not optimize the images of this course" "field" should not exist
     And I should not see "The administrator did not allow courses to opt out of image optimization."

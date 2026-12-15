@@ -100,11 +100,6 @@ if ($canview && course_report::is_allowed()) {
     echo $OUTPUT->heading(get_string('course:report', 'tool_imageoptimizer'), 3, 'mt-3');
     echo html_writer::tag('p', get_string('course:reportvisibility', 'tool_imageoptimizer'));
     echo report_table::summary($summary);
-    echo $OUTPUT->heading(get_string('report:topsavings', 'tool_imageoptimizer'), 3, 'mt-3');
-    echo report_table::files(course_report::get_top_savings($context));
-    echo $OUTPUT->heading(get_string('report:recent', 'tool_imageoptimizer'), 3, 'mt-3');
-    echo report_table::files(course_report::get_recent_optimizations($context));
-
     echo $OUTPUT->heading(get_string('report:allfiles', 'tool_imageoptimizer'), 3, 'mt-3');
     $downloadurl = new moodle_url($url, ['download' => 'csv']);
     echo html_writer::tag('p', html_writer::link($downloadurl, get_string('report:downloadcsv', 'tool_imageoptimizer')));

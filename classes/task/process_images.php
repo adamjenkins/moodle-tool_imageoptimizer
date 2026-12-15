@@ -44,6 +44,9 @@ class process_images extends \core\task\scheduled_task {
     /** @var int[] what this run added to the tracking table: rows, rows with a saving, bytes saved */
     protected $added = [0, 0, 0];
 
+    /** @var bool whether an existing tracking row was updated */
+    protected $updated = false;
+
     /**
      * Maximum decoded pixel count (width * height) allowed before decoding.
      * GD and Imagick both allocate memory proportional to declared pixel
@@ -93,12 +96,13 @@ class process_images extends \core\task\scheduled_task {
         // purpose, so it is removed within a few runs (one window per run).
         self::purge_orphaned_records();
         $this->added = [0, 0, 0];
+        $this->updated = false;
         try {
             $this->process_batch();
         } finally {
             // The report reads cached totals: adjust them here, in cron, by what this
             // run added, so neither a page view nor this run recounts the table.
-            if ($this->added[0]) {
+            if ($this->updated || $this->added[0] || $this->added[1] || $this->added[2]) {
                 \tool_imageoptimizer\report::apply_delta(...$this->added);
             }
         }
@@ -176,7 +180,9 @@ class process_images extends \core\task\scheduled_task {
         $params['minsize'] = $minsizebytes;
         $params['maxsize'] = static::max_filesize();
         $params += $componentparams;
-        $records = $DB->get_records_sql($sql, $params, 0, self::BATCH_LIMIT);
+        $limit = get_config('tool_imageoptimizer', 'reoptimization')
+            ? intdiv(self::BATCH_LIMIT, 2) : self::BATCH_LIMIT;
+        $records = $DB->get_records_sql($sql, $params, 0, $limit);
 
         foreach ($records as $record) {
             $file = $fs->get_file_instance($record);
@@ -196,6 +202,129 @@ class process_images extends \core\task\scheduled_task {
                 mtrace('tool_imageoptimizer: failed to process file id ' .
                     $file->get_id() . ': ' . $e->getMessage());
             }
+        }
+
+        $this->process_reoptimization(self::BATCH_LIMIT - count($records));
+    }
+
+    /**
+     * Queue a bounded pass over the tracking rows that exist now.
+     *
+     * @return string started, active, busy, or empty
+     */
+    public static function start_reoptimization(): string {
+        global $DB;
+
+        $factory = \core\lock\lock_config::get_lock_factory('tool_imageoptimizer');
+        $lock = $factory->get_lock('reoptimization', 0);
+        if (!$lock) {
+            return 'busy';
+        }
+        try {
+            if (get_config('tool_imageoptimizer', 'reoptimization')) {
+                return 'active';
+            }
+            $lastid = (int) $DB->get_field_sql('SELECT MAX(id) FROM {tool_imageoptimizer_files}');
+            if (!$lastid) {
+                return 'empty';
+            }
+            set_config('reoptimization', json_encode(['cursor' => 0, 'lastid' => $lastid]), 'tool_imageoptimizer');
+            return 'started';
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Re-evaluate one window of tracked files, without starving new uploads.
+     *
+     * @param int $limit maximum tracking rows to examine
+     */
+    protected function process_reoptimization(int $limit): void {
+        global $DB;
+
+        if ($limit < 1 || !get_config('tool_imageoptimizer', 'reoptimization')) {
+            return;
+        }
+        $factory = \core\lock\lock_config::get_lock_factory('tool_imageoptimizer');
+        $lock = $factory->get_lock('reoptimization', 0);
+        if (!$lock) {
+            mtrace('tool_imageoptimizer: reoptimization is locked; the next run will continue it.');
+            return;
+        }
+        try {
+            $value = get_config('tool_imageoptimizer', 'reoptimization');
+            if (!$value) {
+                return;
+            }
+            $state = json_decode($value, false, 512, JSON_THROW_ON_ERROR);
+            if (
+                !is_object($state) || !isset($state->cursor, $state->lastid) ||
+                !is_int($state->cursor) || !is_int($state->lastid) ||
+                $state->cursor < 0 || $state->lastid < 1 || $state->cursor > $state->lastid
+            ) {
+                throw new \coding_exception('Invalid image optimizer reoptimization state');
+            }
+
+            $tracking = $DB->get_records_select(
+                'tool_imageoptimizer_files',
+                'id > :cursor AND id <= :lastid',
+                ['cursor' => $state->cursor, 'lastid' => $state->lastid],
+                'id ASC',
+                '*',
+                0,
+                $limit
+            );
+            if (!$tracking) {
+                unset_config('reoptimization', 'tool_imageoptimizer');
+                return;
+            }
+
+            [$idsql, $params] = $DB->get_in_or_equal(array_keys($tracking), SQL_PARAMS_NAMED, 'track');
+            [$mimesql, $mimeparams] = $DB->get_in_or_equal(self::ALLOWED_MIMETYPES, SQL_PARAMS_NAMED, 'mime');
+            $exclusion = \tool_imageoptimizer\course_optout::get_exclusion_sql();
+            [$componentexclusion, $componentparams] = \tool_imageoptimizer\component_exclusion::get_exclusion_sql();
+            $params += $mimeparams + $componentparams;
+            $params['maxsize'] = static::max_filesize();
+            $files = $DB->get_records_sql(
+                "SELECT o.id AS trackingid, f.*
+                   FROM {tool_imageoptimizer_files} o
+                   JOIN {files} f ON f.pathnamehash = o.pathnamehash
+              LEFT JOIN {context} ctx ON ctx.id = f.contextid
+                  WHERE o.id {$idsql}
+                    AND f.mimetype {$mimesql}
+                    AND f.filename <> '.'
+                    AND f.filesize <= :maxsize
+                    AND f.component <> 'tool_imageoptimizer'
+                    AND NOT (f.component = 'user' AND f.filearea = 'draft')
+                    AND f.referencefileid IS NULL
+                    {$exclusion}
+                    {$componentexclusion}",
+                $params
+            );
+
+            $fs = get_file_storage();
+            $filesystem = $fs->get_file_system();
+            foreach ($tracking as $id => $row) {
+                if (isset($files[$id])) {
+                    $file = $fs->get_file_instance($files[$id]);
+                    if ($filesystem->is_file_readable_locally_by_storedfile($file)) {
+                        try {
+                            $this->optimize_file($file, $row);
+                        } catch (\Throwable $e) {
+                            mtrace('tool_imageoptimizer: failed to reprocess file id ' .
+                                $file->get_id() . ': ' . $e->getMessage());
+                        }
+                    }
+                }
+                $state->cursor = (int) $id;
+                set_config('reoptimization', json_encode($state), 'tool_imageoptimizer');
+            }
+            if ($state->cursor >= $state->lastid || count($tracking) < $limit) {
+                unset_config('reoptimization', 'tool_imageoptimizer');
+            }
+        } finally {
+            $lock->release();
         }
     }
 
@@ -321,8 +450,9 @@ class process_images extends \core\task\scheduled_task {
      * then record the result in the tracking table.
      *
      * @param \stored_file $file
+     * @param \stdClass|null $tracking existing tracking row when re-evaluating
      */
-    protected function optimize_file(\stored_file $file): void {
+    protected function optimize_file(\stored_file $file, ?\stdClass $tracking = null): void {
         $originalsize = $file->get_filesize();
         $content = $file->get_content();
 
@@ -354,7 +484,7 @@ class process_images extends \core\task\scheduled_task {
             // re-selected and its blob re-read on every run, and because the
             // batch is ordered by id and capped, a cluster of such files would
             // starve everything else from ever being processed.
-            $this->record_processed($file, $originalsize, $originalsize);
+            $this->record_processed($file, $originalsize, $originalsize, null, $tracking);
             return;
         }
         $inputformat = image_type_to_extension($imageinfo[2], false);
@@ -372,7 +502,7 @@ class process_images extends \core\task\scheduled_task {
         if ($format['format'] === 'avif' && !static::can_write_avif()) {
             // No AVIF encoder here: leave the file as it is rather than store
             // another format under the image/avif mimetype.
-            $this->record_processed($file, $originalsize, $originalsize);
+            $this->record_processed($file, $originalsize, $originalsize, null, $tracking);
             return;
         }
 
@@ -396,7 +526,7 @@ class process_images extends \core\task\scheduled_task {
         if ($newcontent === null || strlen($newcontent) >= $originalsize) {
             // Optimization did not help; leave the original file untouched but
             // still record it so it is not re-decoded and re-encoded every run.
-            $this->record_processed($file, $originalsize, $originalsize);
+            $this->record_processed($file, $originalsize, $originalsize, null, $tracking);
             return;
         }
 
@@ -452,7 +582,7 @@ class process_images extends \core\task\scheduled_task {
             throw $e;
         }
 
-        $this->record_processed($newfile, $originalsize, strlen($newcontent), $file->get_userid());
+        $this->record_processed($newfile, $originalsize, strlen($newcontent), $file->get_userid(), $tracking);
     }
 
     /**
@@ -470,17 +600,43 @@ class process_images extends \core\task\scheduled_task {
      * @param int $optimizedsize size in bytes after processing (equal to the
      *                            original when the file was left unchanged)
      * @param int|null $userid owner of the original file; defaults to the owner of $file
+     * @param \stdClass|null $tracking existing row when re-evaluating
      */
     private function record_processed(
         \stored_file $file,
         int $originalsize,
         int $optimizedsize,
-        ?int $userid = null
+        ?int $userid = null,
+        ?\stdClass $tracking = null
     ): void {
         global $DB;
 
         if ($userid === null) {
             $userid = $file->get_userid();
+        }
+
+        if ($tracking !== null) {
+            if ($optimizedsize >= $originalsize) {
+                return;
+            }
+            // A changed size means the file was replaced since its last pass;
+            // the old savings no longer describe the current file.
+            $firstsize = (int) $tracking->optimizedsize === $originalsize
+                ? (int) $tracking->originalsize : $originalsize;
+            $saved = max(0, $firstsize - $optimizedsize);
+            $DB->update_record('tool_imageoptimizer_files', (object) [
+                'id' => $tracking->id,
+                'userid' => $userid ? (int) $userid : null,
+                'mimetype' => $file->get_mimetype(),
+                'originalsize' => $firstsize,
+                'optimizedsize' => $optimizedsize,
+                'timeprocessed' => time(),
+                'savedbytes' => $saved,
+            ]);
+            $this->updated = true;
+            $this->added[1] += (int) ($saved > 0) - (int) ($tracking->savedbytes > 0);
+            $this->added[2] += $saved - (int) $tracking->savedbytes;
+            return;
         }
 
         $DB->insert_record('tool_imageoptimizer_files', (object) [

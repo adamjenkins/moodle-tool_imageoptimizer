@@ -79,38 +79,6 @@ class report_table {
     }
 
     /**
-     * Render tracked optimized files.
-     *
-     * @param array $files Optimized file records.
-     * @return string
-     */
-    public static function files(array $files): string {
-        if (!$files) {
-            return \html_writer::tag('p', get_string('report:nooptimizations', 'tool_imageoptimizer'));
-        }
-        $table = new \html_table();
-        $table->head = [
-            get_string('report:filename', 'tool_imageoptimizer'),
-            get_string('report:context', 'tool_imageoptimizer'),
-            get_string('report:originalsize', 'tool_imageoptimizer'),
-            get_string('report:optimizedsize', 'tool_imageoptimizer'),
-            get_string('report:savedspace', 'tool_imageoptimizer'),
-            get_string('report:processed', 'tool_imageoptimizer'),
-        ];
-        foreach ($files as $file) {
-            $table->data[] = [
-                self::filename($file),
-                self::context_link($file),
-                display_size((int) $file->originalsize),
-                display_size((int) $file->optimizedsize),
-                display_size((int) $file->savedbytes),
-                userdate($file->timeprocessed),
-            ];
-        }
-        return \html_writer::table($table);
-    }
-
-    /**
      * A file's name, escaped, or a notice when the viewer cannot open the file.
      *
      * @param \stdClass $file a row of the report, possibly marked visible = false
