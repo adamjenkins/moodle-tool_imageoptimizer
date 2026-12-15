@@ -57,14 +57,19 @@ class process_images extends \core\task\scheduled_task {
      * SVG, ICO, ...) is left alone: it is not worth widening the parser attack
      * surface for formats the encoder cannot write back anyway.
      */
-    const ALLOWED_MIMETYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+    const ALLOWED_MIMETYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif'];
+
+    /**
+     * Metadata profiles kept when Imagick strips an image.
+     */
+    const PRESERVED_PROFILES = ['icc', 'exif', 'iptc', 'xmp'];
 
     /**
      * Sniffed image types (getimagesizefromstring() index 2) allowed to be
      * decoded, matching ALLOWED_MIMETYPES. A file whose stored mimetype is
      * allowed but whose bytes are something else is recorded and skipped.
      */
-    const ALLOWED_IMAGETYPES = [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_GIF, IMAGETYPE_WEBP];
+    const ALLOWED_IMAGETYPES = [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_GIF, IMAGETYPE_WEBP, IMAGETYPE_AVIF];
 
     /**
      * Get the task name as shown in the scheduled tasks admin UI.
@@ -102,6 +107,22 @@ class process_images extends \core\task\scheduled_task {
         global $DB;
 
         if (!get_config('tool_imageoptimizer', 'enabled')) {
+            return;
+        }
+
+        if ($this->imagick_available() || get_config('tool_imageoptimizer', 'allowmetadataloss')) {
+            if (get_config('tool_imageoptimizer', 'imagickmissingnotified')) {
+                unset_config('imagickmissingnotified', 'tool_imageoptimizer');
+            }
+        } else {
+            mtrace('tool_imageoptimizer: optimization suspended because Imagick is unavailable and metadata loss is not accepted.');
+            if (!get_config('tool_imageoptimizer', 'imagickmissingnotified')) {
+                if ($this->send_imagick_missing_email()) {
+                    set_config('imagickmissingnotified', 1, 'tool_imageoptimizer');
+                } else {
+                    mtrace('tool_imageoptimizer: failed to email the administrator; the next run will retry.');
+                }
+            }
             return;
         }
 
@@ -164,6 +185,41 @@ class process_images extends \core\task\scheduled_task {
                     $file->get_id() . ': ' . $e->getMessage());
             }
         }
+    }
+
+    /**
+     * Whether Imagick is available in the environment executing this task.
+     *
+     * @return bool
+     */
+    protected function imagick_available(): bool {
+        return class_exists('Imagick');
+    }
+
+    /**
+     * Notify the primary site administrator about suspended optimization.
+     *
+     * @return bool whether Moodle accepted the email for delivery
+     */
+    protected function send_imagick_missing_email(): bool {
+        global $CFG;
+
+        $admin = get_admin();
+        if (
+            !empty($CFG->noemailever) || !$admin || !empty($admin->suspended) ||
+            (isset($admin->auth) && $admin->auth === 'nologin') ||
+            strcasecmp(substr($admin->email ?? '', -8), '.invalid') === 0
+        ) {
+            mtrace('tool_imageoptimizer: email is disabled or the primary administrator cannot receive email.');
+            return false;
+        }
+        $settingsurl = new \moodle_url('/admin/settings.php', ['section' => 'tool_imageoptimizer_settings']);
+        return email_to_user(
+            $admin,
+            \core_user::get_noreply_user(),
+            get_string('task:imagickmissingsubject', 'tool_imageoptimizer'),
+            get_string('task:imagickmissingbody', 'tool_imageoptimizer', $settingsurl->out(false))
+        );
     }
 
     /**
@@ -297,7 +353,18 @@ class process_images extends \core\task\scheduled_task {
 
         $format = $this->resolve_target_format($file->get_mimetype(), $targetformat);
 
-        if (class_exists('Imagick')) {
+        if ($format['format'] === 'avif' && !static::can_write_avif()) {
+            // No AVIF encoder here: leave the file as it is rather than store
+            // another format under the image/avif mimetype.
+            $this->record_processed($file, $originalsize, $originalsize);
+            return;
+        }
+
+        if (
+            $this->imagick_available() &&
+            ($format['format'] !== 'avif' || static::imagick_can_write_avif() ||
+                !get_config('tool_imageoptimizer', 'allowmetadataloss'))
+        ) {
             $newcontent = $this->optimize_with_imagick(
                 $content,
                 $format['format'],
@@ -446,6 +513,9 @@ class process_images extends \core\task\scheduled_task {
             case IMAGETYPE_WEBP:
                 // Animated WebP carries an ANIM chunk.
                 return strpos($content, 'ANIM') !== false;
+            case IMAGETYPE_AVIF:
+                // Animated AVIF declares the 'avis' brand in its ftyp box.
+                return strpos(substr($content, 0, 64), 'avis') !== false;
             default:
                 return false;
         }
@@ -456,7 +526,7 @@ class process_images extends \core\task\scheduled_task {
      * the file's current mimetype.
      *
      * @param string $originalmimetype
-     * @param string $targetformat one of 'keep', 'jpeg', 'webp'
+     * @param string $targetformat one of 'keep', 'jpeg', 'webp', 'avif'
      * @return array{format: string, mimetype: string}
      */
     protected function resolve_target_format(string $originalmimetype, string $targetformat): array {
@@ -466,6 +536,9 @@ class process_images extends \core\task\scheduled_task {
             }
             if ($originalmimetype === 'image/webp') {
                 return ['format' => 'webp', 'mimetype' => 'image/webp'];
+            }
+            if ($originalmimetype === 'image/avif') {
+                return ['format' => 'avif', 'mimetype' => 'image/avif'];
             }
             if ($originalmimetype === 'image/gif') {
                 // GIF carries transparency (and possibly animation). Re-encoding
@@ -480,6 +553,10 @@ class process_images extends \core\task\scheduled_task {
             return ['format' => 'webp', 'mimetype' => 'image/webp'];
         }
 
+        if ($targetformat === 'avif') {
+            return ['format' => 'avif', 'mimetype' => 'image/avif'];
+        }
+
         return ['format' => 'jpeg', 'mimetype' => 'image/jpeg'];
     }
 
@@ -487,12 +564,12 @@ class process_images extends \core\task\scheduled_task {
      * Resize/recompress image content using the Imagick extension.
      *
      * @param string $content original image bytes
-     * @param string $format one of 'jpeg', 'png', 'webp'
+     * @param string $format one of 'jpeg', 'png', 'webp', 'avif'
      * @param int $maxwidth
      * @param int $maxheight
      * @param int $quality
-     * @param string|null $inputformat decoder to pin ('jpeg', 'png', 'gif' or
-     *        'webp'), so ImageMagick never picks a coder from the bytes alone
+     * @param string|null $inputformat decoder to pin ('jpeg', 'png', 'gif',
+     *        'webp' or 'avif'), so ImageMagick never picks a coder from the bytes alone
      * @return string|null encoded image content, or null on failure
      */
     protected function optimize_with_imagick(
@@ -536,20 +613,31 @@ class process_images extends \core\task\scheduled_task {
                 );
             }
 
-            // Preserve the ICC colour profile across the strip. Dropping EXIF
-            // and other metadata keeps files small, but discarding the colour
-            // profile would visibly shift colours on wide-gamut images.
-            $icc = '';
-            try {
-                $icc = $im->getImageProfile('icc');
-            } catch (\ImagickException $e) {
-                $icc = '';
+            // Keep the ICC colour profile (discarding it would shift colours on
+            // wide-gamut images) and the EXIF, IPTC and XMP metadata (camera
+            // data, orientation, copyright) across the strip, which still
+            // removes everything else such as comments and thumbnails.
+            $profiles = [];
+            foreach (self::PRESERVED_PROFILES as $name) {
+                try {
+                    $data = $im->getImageProfile($name);
+                } catch (\ImagickException $e) {
+                    continue;
+                }
+                if ($data !== '') {
+                    $profiles[$name] = $data;
+                }
             }
 
             $im->setImageCompressionQuality($quality);
             $im->stripImage();
-            if ($icc !== '') {
-                $im->profileImage('icc', $icc);
+            foreach ($profiles as $name => $data) {
+                try {
+                    $im->profileImage($name, $data);
+                } catch (\ImagickException $e) {
+                    // The target format cannot carry this profile.
+                    continue;
+                }
             }
             // The decoder was pinned with setFormat(), and the wand's format
             // wins over the image's when the blob is written: set both, or the
@@ -636,6 +724,64 @@ class process_images extends \core\task\scheduled_task {
     }
 
     /**
+     * Whether Imagick can write AVIF.
+     *
+     * @return bool
+     */
+    protected static function imagick_can_write_avif(): bool {
+        return class_exists('Imagick') && !empty(\Imagick::queryFormats('AVIF'));
+    }
+
+    /**
+     * Whether this GD build can write AVIF.
+     *
+     * @return bool
+     */
+    protected static function gd_can_write_avif(): bool {
+        return function_exists('imageavif');
+    }
+
+    /**
+     * Whether any available library can write AVIF.
+     *
+     * @return bool
+     */
+    public static function can_write_avif(): bool {
+        return static::imagick_can_write_avif() || static::gd_can_write_avif();
+    }
+
+    /**
+     * Copy the EXIF segment of a JPEG into another JPEG (GD drops all metadata).
+     *
+     * @param string $source original JPEG bytes
+     * @param string $target re-encoded JPEG bytes
+     * @return string the target, with the source's EXIF segment after its SOI marker
+     */
+    protected static function copy_jpeg_exif(string $source, string $target): string {
+        if (substr($source, 0, 2) !== "\xFF\xD8" || substr($target, 0, 2) !== "\xFF\xD8") {
+            return $target;
+        }
+        $pos = 2;
+        $length = strlen($source);
+        while ($pos + 4 <= $length && $source[$pos] === "\xFF") {
+            $marker = ord($source[$pos + 1]);
+            if ($marker === 0xDA || $marker === 0xD9) {
+                break;
+            }
+            $size = unpack('n', substr($source, $pos + 2, 2))[1];
+            if ($marker === 0xE1 && substr($source, $pos + 4, 6) === "Exif\x00\x00") {
+                $segment = substr($source, $pos, 2 + $size);
+                if (strlen($segment) !== 2 + $size || strlen($segment) > 65537) {
+                    return $target;
+                }
+                return "\xFF\xD8" . $segment . substr($target, 2);
+            }
+            $pos += 2 + $size;
+        }
+        return $target;
+    }
+
+    /**
      * Whether this GD build can write WebP.
      *
      * @return bool
@@ -649,18 +795,22 @@ class process_images extends \core\task\scheduled_task {
      * Imagick is not available).
      *
      * @param string $content original image bytes
-     * @param string $format one of 'jpeg', 'png', 'webp'
+     * @param string $format one of 'jpeg', 'png', 'webp', 'avif'
      * @param int $maxwidth
      * @param int $maxheight
      * @param int $quality
      * @return string|null encoded image content, or null on failure
      */
     protected function optimize_with_gd(string $content, string $format, int $maxwidth, int $maxheight, int $quality): ?string {
+        if ($format === 'avif' && !static::gd_can_write_avif()) {
+            return null;
+        }
         if ($format === 'webp' && !static::gd_can_write_webp()) {
             // This GD build cannot write WebP: leave the file as it is rather
             // than store another format under the image/webp mimetype.
             return null;
         }
+        $original = $content;
         $image = @imagecreatefromstring($content);
         if ($image === false) {
             return null;
@@ -682,7 +832,9 @@ class process_images extends \core\task\scheduled_task {
 
         ob_start();
 
-        if ($format === 'webp') {
+        if ($format === 'avif') {
+            $success = imageavif($image, null, $quality);
+        } else if ($format === 'webp') {
             $success = imagewebp($image, null, $quality);
         } else if ($format === 'png') {
             $success = imagepng($image, null, (int) round((100 - $quality) / 100 * 9));
@@ -693,6 +845,12 @@ class process_images extends \core\task\scheduled_task {
 
         $content = ob_get_clean();
         imagedestroy($image);
-        return $success ? $content : null;
+        if (!$success) {
+            return null;
+        }
+        if ($format === 'jpeg') {
+            $content = self::copy_jpeg_exif($original, $content);
+        }
+        return $content;
     }
 }

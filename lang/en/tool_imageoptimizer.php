@@ -34,6 +34,7 @@ $string['course:report'] = 'Course image optimization report';
 $string['course:reportdisabled'] = 'The administrator has disabled the course image optimization report.';
 $string['course:reportvisibility'] = 'The totals count every tracked image in this course. In the lists and the CSV, the name and location of a file you cannot open in this course are not shown. Whether you can open a file follows each activity\'s own rules, such as hidden activities and separate groups; images in a question bank need the right to view all questions, and those of quiz attempts are never named.';
 $string['event:courseoptoutupdated'] = 'Course image optimization opt-out updated';
+$string['format:avif'] = 'AVIF';
 $string['format:jpeg'] = 'JPEG';
 $string['format:keep'] = 'Keep original';
 $string['format:webp'] = 'WEBP';
@@ -57,10 +58,11 @@ $string['report:filesoptimized'] = 'Files reduced in size';
 $string['report:filestracked'] = 'Files tracked';
 $string['report:hiddenfile'] = 'A file you cannot open';
 $string['report:imagickavailable'] = 'Imagick is available in the web server PHP environment.';
-$string['report:imagickmissing'] = 'Imagick is not available in the web server PHP environment. The scheduled task uses GD if Imagick is unavailable to it. Consider installing the PHP Imagick extension: its Lanczos resizing can produce better image quality than GD, and it may support WebP encoding when GD does not. Results and format support depend on the installed libraries.';
+$string['report:imagickmissing'] = 'Imagick is not available in the web server PHP environment. If it is also unavailable to the scheduled task, optimization is suspended unless metadata loss has been accepted in the plugin settings. GD may remove metadata when re-encoding images.';
 $string['report:imagicktaskphp'] = 'The scheduled task may use a different PHP environment; check that Imagick is available there too.';
 $string['report:metric'] = 'Metric';
 $string['report:nooptimizations'] = 'No files have been reduced in size yet.';
+$string['report:noavif'] = 'The target format is AVIF, but neither Imagick with AVIF support nor GD with AVIF support (PHP 8.1+) is available to the web server. If the scheduled task has neither, it cannot write AVIF and leaves the images unchanged.';
 $string['report:nowebp'] = 'The target format is WebP, but neither Imagick nor GD with WebP support is available to the web server. If the scheduled task has neither, it cannot write WebP and leaves the images unchanged.';
 $string['report:optimizedbytes'] = 'Size after optimization (bytes)';
 $string['report:optimizedsize'] = 'Size after optimization';
@@ -86,6 +88,8 @@ $string['settings:allowcourseoptout'] = 'Allow courses to opt out';
 $string['settings:allowcourseoptout_desc'] = 'When enabled, teachers can exclude the files of their course from optimization (Course > Image optimization). When disabled, existing opt-outs are ignored.';
 $string['settings:allowcoursereport'] = 'Enable course reports';
 $string['settings:allowcoursereport_desc'] = 'Let users with the capability "View the course image optimization report" (teachers and managers by default) view and download the report of their course.';
+$string['settings:allowmetadataloss'] = 'Accept metadata loss when using GD';
+$string['settings:allowmetadataloss_desc'] = 'Allow optimization with GD when Imagick is unavailable or cannot encode the selected AVIF format. GD may remove metadata such as EXIF, including orientation and location, and colour profiles. Originals are not retained. If unchecked, the scheduled task suspends optimization when Imagick is unavailable.';
 $string['settings:dimensionsselection'] = 'This does not determine whether an image is selected.';
 $string['settings:enabled'] = 'Enable image optimization';
 $string['settings:enabled_desc'] = 'When enabled, the scheduled task will optimize eligible image files. The optimized image replaces the original, and no copy of the original is kept: back up the file storage first if you may need the originals.';
@@ -102,8 +106,15 @@ $string['settings:minsizekb'] = 'Minimum file size (KB)';
 $string['settings:minsizekb_desc'] = 'Only images strictly larger than this size are eligible for optimization, regardless of their dimensions. Images at or below this size are not processed.';
 $string['settings:optimizationheading'] = 'Optimization settings';
 $string['settings:quality'] = 'Compression quality (1-100)';
-$string['settings:quality_desc'] = 'Quality used when re-encoding lossy formats such as JPEG or WEBP.';
+$string['settings:quality_desc'] = 'Quality used when re-encoding lossy formats such as JPEG, WEBP or AVIF.';
 $string['settings:selectionheading'] = 'Image selection';
 $string['settings:targetformat'] = 'Target format';
 $string['settings:targetformat_desc'] = 'Convert optimized images to this format. "Keep original" preserves the existing format. The filename is never changed, so converting format means the file extension and its actual content may no longer match (this does not affect how the image displays).';
+$string['task:imagickmissingbody'] = 'Image optimization is suspended because Imagick is not available to the scheduled task. GD can remove image metadata, such as EXIF and colour profiles, when re-encoding images.
+
+Install the Imagick PHP extension in the environment running Moodle cron, or explicitly accept metadata loss in the image optimizer settings:
+{$a}
+
+Once one of these actions is taken, optimization can resume on the next scheduled run. The original files are not retained.';
+$string['task:imagickmissingsubject'] = 'Image optimization suspended: Imagick is unavailable';
 $string['task:processimages'] = 'Optimize uploaded images';

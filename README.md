@@ -15,7 +15,7 @@ above a configurable file size threshold that haven't been processed yet, and:
 1. Resizes the image down to fit within the configured maximum
    width/height (if it's larger), preserving aspect ratio.
 2. Recompresses it at the configured quality, optionally converting to a
-   different format (JPEG or WEBP), or keeping the original format.
+   different format (JPEG, WEBP or AVIF), or keeping the original format.
 3. Replaces the stored file's content in place — **the filename is never
    changed**, only the bytes and the mimetype. The file keeps its owner,
    author, licence and source.
@@ -28,12 +28,21 @@ eligible images already within both limits are still recompressed, while images
 exceeding those dimensions at or below the minimum file size are not processed.
 The original is only replaced when the resulting file is smaller.
 
-Imagick is used when the extension is available (better quality/format
-support); otherwise it falls back to GD.
+Imagick is used when available. If it is unavailable in the cron PHP
+environment, optimization is suspended and the primary site administrator is
+emailed once, until Imagick becomes available or metadata loss is explicitly
+accepted in the settings. A failed email is retried on the next run. Other
+scheduled housekeeping continues while optimization is suspended.
 
-Only JPEG, PNG, GIF and WebP files are processed, checked both on the stored
+GD can remove metadata, including EXIF orientation and location and colour
+profiles. With the administrator's consent, GD is used when Imagick is
+unavailable, or when Imagick cannot encode AVIF but GD can. Without consent,
+the latter files are left untouched. Imagick's ability to preserve profiles
+also depends on the output format and installed libraries.
+
+Only JPEG, PNG, GIF, WebP and AVIF files are processed, checked both on the stored
 mimetype and on the file's actual bytes. Animated images (animated GIF, APNG,
-animated WebP) are left untouched, because re-encoding would keep only the
+animated WebP, animated AVIF) are left untouched, because re-encoding would keep only the
 first frame. Aliases, and files that aliases point at, are also left
 untouched, so those links are never turned into stale copies. Skipped files
 are still recorded, so they are not re-examined on every run. Files over
@@ -73,13 +82,14 @@ Site administration → Plugins → Admin tools → Image optimizer:
 | Setting | Description | Default |
 |---|---|---|
 | Enable image optimization | Master on/off switch for the scheduled task | Off |
-| Minimum file size (KB) | Only images larger than this are processed | 500 |
-| Maximum width / height (px) | Images exceeding either dimension are resized down, preserving aspect ratio | 1920 / 1080 |
-| Compression quality (1-100) | Used when re-encoding lossy formats (JPEG/WEBP) | 80 |
-| Target format | Keep original, or convert everything to JPEG or WEBP | Keep original |
-| Allow courses to opt out | Lets teachers exclude their course from optimization | On |
 | Enable course reports | Lets teachers view and download their course report | On |
+| Allow courses to opt out | Lets teachers exclude their course from optimization | On |
+| Minimum file size (KB) | Only images larger than this are processed | 500 |
 | Excluded components | Components whose images are never optimized, chosen from a searchable list | (none) |
+| Accept metadata loss when using GD | Allow GD even though metadata may be lost | Off |
+| Maximum width / height (px) | Images exceeding either dimension are resized down, preserving aspect ratio | 1920 / 1080 |
+| Compression quality (1-100) | Used when re-encoding lossy formats (JPEG/WEBP/AVIF) | 80 |
+| Target format | Keep original, or convert everything to JPEG, WEBP or AVIF (needs Imagick or GD with AVIF support) | Keep original |
 
 ## Course opt-out
 
@@ -225,7 +235,7 @@ file no longer exists. See `classes/privacy/provider.php`.
   memory proportional to declared pixel dimensions rather than file size on
   disk, so without this check a small, maliciously crafted file could
   trigger a decompression-bomb-style memory exhaustion on the cron process.
-- Only the JPEG, PNG, GIF and WebP decoders are ever reached: the file's
+- Only the JPEG, PNG, GIF, WebP and AVIF decoders are ever reached: the file's
   sniffed type must be on that allowlist, and with Imagick the decoder is
   pinned to that type before reading, so ImageMagick never picks a coder
   from the bytes alone. The plugin also sets Imagick resource limits (area,

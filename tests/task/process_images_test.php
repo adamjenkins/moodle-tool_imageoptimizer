@@ -95,6 +95,31 @@ final class process_images_test extends \advanced_testcase {
         $this->assertSame(['format' => 'png', 'mimetype' => 'image/png'], $result);
     }
 
+    public function test_resolve_target_format_avif(): void {
+        $task = new process_images();
+        $expected = ['format' => 'avif', 'mimetype' => 'image/avif'];
+        $this->assertSame($expected, $this->call_protected($task, 'resolve_target_format', ['image/avif', 'keep']));
+        $this->assertSame($expected, $this->call_protected($task, 'resolve_target_format', ['image/png', 'avif']));
+    }
+
+    /**
+     * GD drops metadata on re-encode, so the original EXIF segment is copied back.
+     */
+    public function test_optimize_with_gd_keeps_jpeg_exif(): void {
+        $image = imagecreatetruecolor(800, 600);
+        ob_start();
+        imagejpeg($image, null, 95);
+        $jpeg = ob_get_clean();
+        imagedestroy($image);
+        $exif = "Exif\x00\x00MM\x00\x2A\x00\x00\x00\x08\x00\x00";
+        $source = "\xFF\xD8\xFF\xE1" . pack('n', strlen($exif) + 2) . $exif . substr($jpeg, 2);
+
+        $result = $this->call_protected(new process_images(), 'optimize_with_gd', [$source, 'jpeg', 400, 300, 80]);
+        $this->assertNotNull($result);
+        $this->assertStringContainsString($exif, $result);
+        $this->assertNotFalse(@imagecreatefromstring($result));
+    }
+
     public function test_resolve_target_format_keep_preserves_webp(): void {
         $task = new process_images();
         $result = $this->call_protected($task, 'resolve_target_format', ['image/webp', 'keep']);
@@ -198,6 +223,219 @@ final class process_images_test extends \advanced_testcase {
         $task->execute();
 
         $this->assertSame(0, $DB->count_records('tool_imageoptimizer_files'));
+    }
+
+    public function test_missing_imagick_requires_consent_and_notifies_once(): void {
+        global $CFG, $DB;
+        $this->resetAfterTest();
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        set_config('minsizekb', 0, 'tool_imageoptimizer');
+        set_config('maxwidth', 100, 'tool_imageoptimizer');
+        set_config('maxheight', 100, 'tool_imageoptimizer');
+        set_config('quality', 80, 'tool_imageoptimizer');
+        set_config('targetformat', 'jpeg', 'tool_imageoptimizer');
+        unset_config('allowmetadataloss', 'tool_imageoptimizer');
+
+        $fs = get_file_storage();
+        $context = \context_system::instance();
+        $file = $fs->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'tool_imageoptimizer_test',
+            'filearea' => 'test',
+            'itemid' => 0,
+            'filepath' => '/',
+            'filename' => 'photo.png',
+        ], $this->make_png(400, 300));
+        $original = $file->get_content();
+        $sink = $this->redirectEmails();
+        $this->expectOutputRegex('/optimization suspended because Imagick is unavailable/');
+        $task = new class extends process_images {
+            /** @var bool simulated Imagick availability */
+            public bool $available = false;
+
+            /**
+             * Return the simulated availability.
+             * @return bool
+             */
+            protected function imagick_available(): bool {
+                return $this->available;
+            }
+        };
+
+        $task->execute();
+        $task->execute();
+        $messages = $sink->get_messages();
+        $this->assertCount(1, $messages);
+        $this->assertStringContainsString(
+            'admin/settings.php?section=tool_imageoptimizer_settings',
+            quoted_printable_decode($messages[0]->body)
+        );
+        $this->assertStringContainsString($CFG->wwwroot, $messages[0]->body);
+        $this->assertSame(get_admin()->email, $messages[0]->to);
+        $this->assertSame($original, $fs->get_file_by_id($file->get_id())->get_content());
+        $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $file->get_pathnamehash()]));
+
+        set_config('allowmetadataloss', 1, 'tool_imageoptimizer');
+        $task->execute();
+        $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $file->get_pathnamehash()]));
+        $this->assertFalse(get_config('tool_imageoptimizer', 'imagickmissingnotified'));
+
+        set_config('allowmetadataloss', 0, 'tool_imageoptimizer');
+        $task->execute();
+        $this->assertCount(2, $sink->get_messages());
+
+        $task->available = true;
+        $task->execute();
+        $this->assertFalse(get_config('tool_imageoptimizer', 'imagickmissingnotified'));
+        $task->available = false;
+        $task->execute();
+        $this->assertCount(3, $sink->get_messages());
+        $sink->close();
+    }
+
+    public function test_failed_imagick_warning_is_retried(): void {
+        $this->resetAfterTest();
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        unset_config('allowmetadataloss', 'tool_imageoptimizer');
+        $this->expectOutputRegex('/failed to email the administrator/');
+        $task = new class extends process_images {
+            /** @var int number of delivery attempts */
+            public int $attempts = 0;
+
+            /**
+             * Simulate a missing extension.
+             * @return bool
+             */
+            protected function imagick_available(): bool {
+                return false;
+            }
+
+            /**
+             * Simulate a failed delivery.
+             * @return bool
+             */
+            protected function send_imagick_missing_email(): bool {
+                $this->attempts++;
+                return false;
+            }
+        };
+        $task->execute();
+        $task->execute();
+        $this->assertSame(2, $task->attempts);
+        $this->assertFalse(get_config('tool_imageoptimizer', 'imagickmissingnotified'));
+    }
+
+    public function test_warning_waits_until_optimization_and_email_are_enabled(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        set_config('enabled', 0, 'tool_imageoptimizer');
+        unset_config('allowmetadataloss', 'tool_imageoptimizer');
+        $CFG->noemailever = true;
+        $sink = $this->redirectEmails();
+        $this->expectOutputRegex('/email is disabled/');
+        $task = new class extends process_images {
+            /**
+             * Simulate a missing extension.
+             * @return bool
+             */
+            protected function imagick_available(): bool {
+                return false;
+            }
+        };
+
+        $task->execute();
+        $this->assertCount(0, $sink->get_messages());
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        $task->execute();
+        $this->assertFalse(get_config('tool_imageoptimizer', 'imagickmissingnotified'));
+        $CFG->noemailever = false;
+        $task->execute();
+        $this->assertCount(1, $sink->get_messages());
+        $sink->close();
+    }
+
+    public function test_gd_avif_fallback_requires_metadata_loss_consent(): void {
+        global $DB;
+        $this->resetAfterTest();
+        set_config('targetformat', 'avif', 'tool_imageoptimizer');
+        unset_config('allowmetadataloss', 'tool_imageoptimizer');
+        $file = get_file_storage()->create_file_from_string([
+            'contextid' => \context_system::instance()->id,
+            'component' => 'tool_imageoptimizer_test',
+            'filearea' => 'test',
+            'itemid' => 0,
+            'filepath' => '/',
+            'filename' => 'photo.png',
+        ], $this->make_png(50, 50));
+        $task = new class extends process_images {
+            /** @var int Imagick encoder calls */
+            public int $imagickcalls = 0;
+            /** @var int GD encoder calls */
+            public int $gdcalls = 0;
+
+            /**
+             * Simulate an available extension.
+             * @return bool
+             */
+            protected function imagick_available(): bool {
+                return true;
+            }
+
+            /**
+             * Simulate an Imagick build without AVIF.
+             * @return bool
+             */
+            protected static function imagick_can_write_avif(): bool {
+                return false;
+            }
+
+            /**
+             * Simulate a GD build with AVIF.
+             * @return bool
+             */
+            protected static function gd_can_write_avif(): bool {
+                return true;
+            }
+
+            /**
+             * Record an Imagick encoding attempt.
+             * {@inheritDoc}
+             */
+            protected function optimize_with_imagick(
+                string $content,
+                string $format,
+                int $maxwidth,
+                int $maxheight,
+                int $quality,
+                ?string $inputformat = null
+            ): ?string {
+                $this->imagickcalls++;
+                return null;
+            }
+
+            /**
+             * Record a GD encoding attempt.
+             * {@inheritDoc}
+             */
+            protected function optimize_with_gd(
+                string $content,
+                string $format,
+                int $maxwidth,
+                int $maxheight,
+                int $quality
+            ): ?string {
+                $this->gdcalls++;
+                return null;
+            }
+        };
+
+        $this->call_protected($task, 'optimize_file', [$file]);
+        $this->assertSame(1, $task->imagickcalls);
+        $this->assertSame(0, $task->gdcalls);
+        $DB->delete_records('tool_imageoptimizer_files', ['pathnamehash' => $file->get_pathnamehash()]);
+        set_config('allowmetadataloss', 1, 'tool_imageoptimizer');
+        $this->call_protected($task, 'optimize_file', [$file]);
+        $this->assertSame(1, $task->gdcalls);
     }
 
     public function test_execute_records_and_skips_images_with_oversized_declared_dimensions(): void {
