@@ -28,6 +28,9 @@ eligible images already within both limits are still recompressed, while images
 exceeding those dimensions at or below the minimum file size are not processed.
 The original is only replaced when the resulting file is smaller.
 
+With "Keep original", non-animated GIF images are converted to PNG to preserve
+transparency. Animated images are not optimized.
+
 Imagick is used when available. If it is unavailable in the cron PHP
 environment, optimization is suspended and the primary site administrator is
 emailed once, until Imagick becomes available or metadata loss is explicitly

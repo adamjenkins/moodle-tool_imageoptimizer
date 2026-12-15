@@ -109,7 +109,7 @@ $string['settings:quality'] = 'Compression quality (1-100)';
 $string['settings:quality_desc'] = 'Quality used when re-encoding lossy formats such as JPEG, WEBP or AVIF.';
 $string['settings:selectionheading'] = 'Image selection';
 $string['settings:targetformat'] = 'Target format';
-$string['settings:targetformat_desc'] = 'Convert optimized images to this format. "Keep original" preserves the existing format. The filename is never changed, so converting format means the file extension and its actual content may no longer match (this does not affect how the image displays).';
+$string['settings:targetformat_desc'] = 'Convert optimized images to this format. "Keep original" preserves the existing format, except that non-animated GIF images are converted to PNG to preserve transparency. Animated images are not optimized. The filename is never changed, so converting format means the file extension and its actual content may no longer match (this does not affect how the image displays).';
 $string['task:imagickmissingbody'] = 'Image optimization is suspended because Imagick is not available to the scheduled task. GD can remove image metadata, such as EXIF and colour profiles, when re-encoding images.
 
 Install the Imagick PHP extension in the environment running Moodle cron, or explicitly accept metadata loss in the image optimizer settings:
