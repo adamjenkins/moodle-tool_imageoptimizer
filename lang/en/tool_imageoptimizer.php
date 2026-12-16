@@ -49,7 +49,7 @@ $string['privacy:metadata:tool_imageoptimizer_files:originalsize'] = 'The size o
 $string['privacy:metadata:tool_imageoptimizer_files:pathnamehash'] = 'The path hash identifying the processed file within Moodle\'s file storage.';
 $string['privacy:metadata:tool_imageoptimizer_files:timeprocessed'] = 'The time the file was processed.';
 $string['privacy:metadata:tool_imageoptimizer_files:userid'] = 'The ID of the user who owned the file when it was processed.';
-$string['report:allfiles'] = 'All optimized files';
+$string['report:allfiles'] = 'Optimized files';
 $string['report:context'] = 'Context';
 $string['report:contextunavailable'] = 'File or context no longer available';
 $string['report:downloadcsv'] = 'Download this list (CSV)';
@@ -124,3 +124,14 @@ Install the Imagick PHP extension in the environment running Moodle cron, or exp
 Once one of these actions is taken, optimization can resume on the next scheduled run. The original files are not retained.';
 $string['task:imagickmissingsubject'] = 'Image optimization suspended: Imagick is unavailable';
 $string['task:processimages'] = 'Optimize uploaded images';
+$string['task:reoptimizationbody'] = 'The requested image reoptimization has finished.
+
+Files reduced: {$a->files}
+Additional space saved: {$a->size} ({$a->bytes} bytes)
+
+View the image optimization report:
+{$a->url}';
+$string['task:reoptimizationemailfailed'] = 'Could not email the reoptimization summary to the primary administrator.';
+$string['task:reoptimizationpartial'] = 'These totals are partial because this pass began before summary tracking was available.';
+$string['task:reoptimizationqueuefailed'] = 'Could not queue the reoptimization summary email.';
+$string['task:reoptimizationsubject'] = 'Image reoptimization completed';

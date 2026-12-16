@@ -7,6 +7,7 @@ All notable changes to `tool_imageoptimizer` are documented here.
 ### Added
 
 - A confirmation-protected manual reoptimization pass over previously examined files, processed in bounded batches.
+- An administrator email summarizing each completed reoptimization pass, sent by a retryable Moodle ad hoc task.
 
 ### Changed
 

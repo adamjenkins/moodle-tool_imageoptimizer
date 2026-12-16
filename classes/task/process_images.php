@@ -228,7 +228,13 @@ class process_images extends \core\task\scheduled_task {
             if (!$lastid) {
                 return 'empty';
             }
-            set_config('reoptimization', json_encode(['cursor' => 0, 'lastid' => $lastid]), 'tool_imageoptimizer');
+            set_config('reoptimization', json_encode([
+                'cursor' => 0,
+                'lastid' => $lastid,
+                'files' => 0,
+                'savedbytes' => 0,
+                'partial' => false,
+            ]), 'tool_imageoptimizer');
             return 'started';
         } finally {
             $lock->release();
@@ -265,6 +271,19 @@ class process_images extends \core\task\scheduled_task {
             ) {
                 throw new \coding_exception('Invalid image optimizer reoptimization state');
             }
+            if (!isset($state->files) && !isset($state->savedbytes) && !isset($state->partial)) {
+                // A pass started before summary counters were introduced.
+                $state->files = 0;
+                $state->savedbytes = 0;
+                $state->partial = $state->cursor > 0;
+            }
+            if (
+                !isset($state->files, $state->savedbytes, $state->partial) ||
+                !is_int($state->files) || !is_int($state->savedbytes) || !is_bool($state->partial) ||
+                $state->files < 0 || $state->savedbytes < 0
+            ) {
+                throw new \coding_exception('Invalid image optimizer reoptimization counters');
+            }
 
             $tracking = $DB->get_records_select(
                 'tool_imageoptimizer_files',
@@ -276,7 +295,7 @@ class process_images extends \core\task\scheduled_task {
                 $limit
             );
             if (!$tracking) {
-                unset_config('reoptimization', 'tool_imageoptimizer');
+                self::finish_reoptimization($state);
                 return;
             }
 
@@ -310,7 +329,11 @@ class process_images extends \core\task\scheduled_task {
                     $file = $fs->get_file_instance($files[$id]);
                     if ($filesystem->is_file_readable_locally_by_storedfile($file)) {
                         try {
-                            $this->optimize_file($file, $row);
+                            $savedbytes = $this->optimize_file($file, $row);
+                            if ($savedbytes > 0) {
+                                $state->files++;
+                                $state->savedbytes += $savedbytes;
+                            }
                         } catch (\Throwable $e) {
                             mtrace('tool_imageoptimizer: failed to reprocess file id ' .
                                 $file->get_id() . ': ' . $e->getMessage());
@@ -321,11 +344,33 @@ class process_images extends \core\task\scheduled_task {
                 set_config('reoptimization', json_encode($state), 'tool_imageoptimizer');
             }
             if ($state->cursor >= $state->lastid || count($tracking) < $limit) {
-                unset_config('reoptimization', 'tool_imageoptimizer');
+                self::finish_reoptimization($state);
             }
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * Queue the summary and clear the completed pass atomically.
+     *
+     * @param \stdClass $state completed pass and its additional savings
+     */
+    private static function finish_reoptimization(\stdClass $state): void {
+        global $DB;
+
+        $transaction = $DB->start_delegated_transaction();
+        $task = new send_reoptimization_summary();
+        $task->set_custom_data([
+            'files' => $state->files,
+            'savedbytes' => $state->savedbytes,
+            'partial' => $state->partial,
+        ]);
+        if (!\core\task\manager::queue_adhoc_task($task)) {
+            throw new \moodle_exception('task:reoptimizationqueuefailed', 'tool_imageoptimizer');
+        }
+        unset_config('reoptimization', 'tool_imageoptimizer');
+        $transaction->allow_commit();
     }
 
     /**
@@ -343,21 +388,8 @@ class process_images extends \core\task\scheduled_task {
      * @return bool whether Moodle accepted the email for delivery
      */
     protected function send_imagick_missing_email(): bool {
-        global $CFG;
-
-        $admin = get_admin();
-        if (
-            !empty($CFG->noemailever) || !$admin || !empty($admin->suspended) ||
-            (isset($admin->auth) && $admin->auth === 'nologin') ||
-            strcasecmp(substr($admin->email ?? '', -8), '.invalid') === 0
-        ) {
-            mtrace('tool_imageoptimizer: email is disabled or the primary administrator cannot receive email.');
-            return false;
-        }
         $settingsurl = new \moodle_url('/admin/settings.php', ['section' => 'tool_imageoptimizer_settings']);
-        return email_to_user(
-            $admin,
-            \core_user::get_noreply_user(),
+        return \tool_imageoptimizer\admin_notification::send(
             get_string('task:imagickmissingsubject', 'tool_imageoptimizer'),
             get_string('task:imagickmissingbody', 'tool_imageoptimizer', $settingsurl->out(false))
         );
@@ -451,8 +483,9 @@ class process_images extends \core\task\scheduled_task {
      *
      * @param \stored_file $file
      * @param \stdClass|null $tracking existing tracking row when re-evaluating
+     * @return int number of bytes saved in this pass
      */
-    protected function optimize_file(\stored_file $file, ?\stdClass $tracking = null): void {
+    protected function optimize_file(\stored_file $file, ?\stdClass $tracking = null): int {
         $originalsize = $file->get_filesize();
         $content = $file->get_content();
 
@@ -485,7 +518,7 @@ class process_images extends \core\task\scheduled_task {
             // batch is ordered by id and capped, a cluster of such files would
             // starve everything else from ever being processed.
             $this->record_processed($file, $originalsize, $originalsize, null, $tracking);
-            return;
+            return 0;
         }
         $inputformat = image_type_to_extension($imageinfo[2], false);
 
@@ -503,7 +536,7 @@ class process_images extends \core\task\scheduled_task {
             // No AVIF encoder here: leave the file as it is rather than store
             // another format under the image/avif mimetype.
             $this->record_processed($file, $originalsize, $originalsize, null, $tracking);
-            return;
+            return 0;
         }
 
         if (
@@ -527,7 +560,7 @@ class process_images extends \core\task\scheduled_task {
             // Optimization did not help; leave the original file untouched but
             // still record it so it is not re-decoded and re-encoded every run.
             $this->record_processed($file, $originalsize, $originalsize, null, $tracking);
-            return;
+            return 0;
         }
 
         // Keep the original filename: components such as labels and pages embed
@@ -583,6 +616,7 @@ class process_images extends \core\task\scheduled_task {
         }
 
         $this->record_processed($newfile, $originalsize, strlen($newcontent), $file->get_userid(), $tracking);
+        return $originalsize - strlen($newcontent);
     }
 
     /**

@@ -76,7 +76,7 @@ Feature: Teachers can opt a course out of image optimization
     Given I log in as "admin"
     When I navigate to "Reports > Image optimization report" in site administration
     Then I should see "Scheduled optimization task"
-    And I should see "All optimized files"
+    And I should see "Optimized files"
     And I should not see "Top 5 files by space saved"
     And I should not see "Five most recent optimizations"
     And I should see "Last run"
@@ -115,7 +115,7 @@ Feature: Teachers can opt a course out of image optimization
     Given I am on the "C1" "Course" page logged in as "teacher2"
     When I navigate to "Image optimization" in current page administration
     Then I should see "Course image optimization report"
-    And I should see "All optimized files"
+    And I should see "Optimized files"
     And I should not see "Top 5 files by space saved"
     And I should not see "Five most recent optimizations"
     And "Do not optimize the images of this course" "field" should not exist

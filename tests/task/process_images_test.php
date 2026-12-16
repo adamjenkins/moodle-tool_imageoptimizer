@@ -333,6 +333,14 @@ final class process_images_test extends \advanced_testcase {
 
         // A newly tracked file is not part of this already queued pass.
         $late = $create('late.png', 'tool_imageoptimizer_test', $image, 0);
+        $upload = $fs->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'tool_imageoptimizer_test',
+            'filearea' => 'test',
+            'itemid' => 0,
+            'filepath' => '/',
+            'filename' => 'upload.png',
+        ], $image);
         $before = \tool_imageoptimizer\report::rebuild_site_stats()->summary;
         $this->assertSame(7, $before->filestracked);
         $this->assertSame(2, $before->filesoptimized);
@@ -350,6 +358,15 @@ final class process_images_test extends \advanced_testcase {
         $this->assertNotFalse(get_config('tool_imageoptimizer', 'reoptimization'));
         $this->assertSame($image, $fs->get_file_by_id($reduced->get_id())->get_content());
         set_config('allowmetadataloss', 1, 'tool_imageoptimizer');
+
+        // A pass can span multiple cron windows; no summary is queued yet.
+        $this->call_protected($task, 'process_reoptimization', [1]);
+        $state = json_decode(get_config('tool_imageoptimizer', 'reoptimization'));
+        $this->assertSame(1, $state->files);
+        $this->assertGreaterThan(0, $state->savedbytes);
+        $this->assertCount(0, \core\task\manager::get_adhoc_tasks(send_reoptimization_summary::class));
+        \tool_imageoptimizer\report::rebuild_site_stats();
+        set_config('minsizekb', max(1, intdiv($upload->get_filesize(), 1024)), 'tool_imageoptimizer');
         $task->execute();
         $this->assertFalse(get_config('tool_imageoptimizer', 'reoptimization'));
 
@@ -366,14 +383,34 @@ final class process_images_test extends \advanced_testcase {
         $first = $DB->get_record('tool_imageoptimizer_files', ['pathnamehash' => $reduced->get_pathnamehash()], '*', MUST_EXIST);
         $second = $DB->get_record('tool_imageoptimizer_files', ['pathnamehash' => $unchanged->get_pathnamehash()], '*', MUST_EXIST);
         $third = $DB->get_record('tool_imageoptimizer_files', ['pathnamehash' => $replaced->get_pathnamehash()], '*', MUST_EXIST);
+        $newupload = $DB->get_record('tool_imageoptimizer_files', ['pathnamehash' => $upload->get_pathnamehash()], '*', MUST_EXIST);
         $this->assertEquals(strlen($image) + 1000, $first->originalsize);
         $this->assertEquals(strlen($image) + 1000 - $newreduced->get_filesize(), $first->savedbytes);
         $this->assertEquals(strlen($image) - $newunchanged->get_filesize(), $second->savedbytes);
         $this->assertEquals(strlen($neworiginal), $third->originalsize);
         $summary = \tool_imageoptimizer\report::get_site_stats()->summary;
-        $this->assertSame(7, $summary->filestracked);
-        $this->assertSame(3, $summary->filesoptimized);
-        $this->assertSame((int) $first->savedbytes + (int) $second->savedbytes + (int) $third->savedbytes, $summary->savedbytes);
+        $this->assertSame(8, $summary->filestracked);
+        $this->assertSame(4, $summary->filesoptimized);
+        $this->assertSame(
+            (int) $first->savedbytes + (int) $second->savedbytes + (int) $third->savedbytes + (int) $newupload->savedbytes,
+            $summary->savedbytes
+        );
+
+        $gain = strlen($image) - $newreduced->get_filesize()
+            + strlen($image) - $newunchanged->get_filesize()
+            + strlen($neworiginal) - (int) $third->optimizedsize;
+        $queued = array_values(\core\task\manager::get_adhoc_tasks(send_reoptimization_summary::class));
+        $this->assertCount(1, $queued);
+        $this->assertEquals((object) ['files' => 3, 'savedbytes' => $gain, 'partial' => false], $queued[0]->get_custom_data());
+        $sink = $this->redirectEmails();
+        $queued[0]->execute();
+        $emails = $sink->get_messages();
+        $this->assertCount(1, $emails);
+        $this->assertSame(get_admin()->email, $emails[0]->to);
+        $body = quoted_printable_decode($emails[0]->body);
+        $this->assertStringContainsString('Files reduced: 3', $body);
+        $this->assertStringContainsString("({$gain} bytes)", $body);
+        $sink->close();
 
         // The completed pass is not repeated automatically.
         $hash = $newreduced->get_contenthash();
@@ -412,8 +449,84 @@ final class process_images_test extends \advanced_testcase {
         $this->assertSame($firstid, $state->cursor);
         $this->assertSame($lastid, $state->lastid);
 
+        // A pass started by an older version produces an explicitly partial summary.
+        unset($state->files, $state->savedbytes, $state->partial);
+        set_config('reoptimization', json_encode($state), 'tool_imageoptimizer');
         $this->call_protected($task, 'process_reoptimization', [1]);
         $this->assertFalse(get_config('tool_imageoptimizer', 'reoptimization'));
+        $queued = array_values(\core\task\manager::get_adhoc_tasks(send_reoptimization_summary::class));
+        $this->assertCount(1, $queued);
+        $this->assertEquals((object) ['files' => 0, 'savedbytes' => 0, 'partial' => true], $queued[0]->get_custom_data());
+        $sink = $this->redirectEmails();
+        $this->expectOutputRegex('/summary emailed/');
+        $queued[0]->execute();
+        $emails = $sink->get_messages();
+        $this->assertCount(1, $emails);
+        $this->assertStringContainsString('These totals are partial', quoted_printable_decode($emails[0]->body));
+        $sink->close();
+    }
+
+    public function test_reoptimization_summary_email_is_retried_after_failure(): void {
+        global $CFG, $DB;
+        $this->resetAfterTest();
+        $clock = $this->mock_clock_with_frozen();
+        $summary = new send_reoptimization_summary();
+        $summary->set_custom_data(['files' => 0, 'savedbytes' => 0, 'partial' => false]);
+        $taskid = \core\task\manager::queue_adhoc_task($summary);
+        $CFG->noemailever = true;
+        $this->expectOutputRegex('/email is disabled.*summary emailed/s');
+        $task = \core\task\manager::get_next_adhoc_task($clock->time(), true, send_reoptimization_summary::class);
+        $this->assertInstanceOf(send_reoptimization_summary::class, $task);
+        try {
+            $task->execute();
+            $this->fail('The email must be retried when sending is disabled.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('task:reoptimizationemailfailed', $e->errorcode);
+            \core\task\manager::adhoc_task_failed($task, false);
+        }
+        $this->assertTrue($DB->record_exists('task_adhoc', ['id' => $taskid]));
+
+        $CFG->noemailever = false;
+        $clock->bump(61);
+        $sink = $this->redirectEmails();
+        $task = \core\task\manager::get_next_adhoc_task($clock->time(), true, send_reoptimization_summary::class);
+        $this->assertInstanceOf(send_reoptimization_summary::class, $task);
+        $task->execute();
+        \core\task\manager::adhoc_task_complete($task);
+        $emails = $sink->get_messages();
+        $this->assertCount(1, $emails);
+        $this->assertStringContainsString('Files reduced: 0', quoted_printable_decode($emails[0]->body));
+        $this->assertFalse($DB->record_exists('task_adhoc', ['id' => $taskid]));
+        $sink->close();
+    }
+
+    public function test_reoptimization_with_deleted_files_queues_zero_summary(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $file = get_file_storage()->create_file_from_string($this->file_record('deleted.png', 'image/png'), 'image');
+        $DB->insert_record('tool_imageoptimizer_files', (object) [
+            'pathnamehash' => $file->get_pathnamehash(),
+            'contextid' => $file->get_contextid(),
+            'component' => $file->get_component(),
+            'filearea' => $file->get_filearea(),
+            'itemid' => $file->get_itemid(),
+            'filename' => $file->get_filename(),
+            'mimetype' => 'image/png',
+            'originalsize' => $file->get_filesize(),
+            'optimizedsize' => $file->get_filesize(),
+            'savedbytes' => 0,
+            'timeprocessed' => 100,
+        ]);
+        $this->assertSame('started', process_images::start_reoptimization());
+        $file->delete();
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        set_config('allowmetadataloss', 1, 'tool_imageoptimizer');
+        (new process_images())->execute();
+
+        $this->assertFalse(get_config('tool_imageoptimizer', 'reoptimization'));
+        $queued = array_values(\core\task\manager::get_adhoc_tasks(send_reoptimization_summary::class));
+        $this->assertCount(1, $queued);
+        $this->assertEquals((object) ['files' => 0, 'savedbytes' => 0, 'partial' => false], $queued[0]->get_custom_data());
     }
 
     public function test_missing_imagick_requires_consent_and_notifies_once(): void {

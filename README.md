@@ -47,6 +47,12 @@ optimization is disabled or suspended; progress resumes with the scheduled
 task. The report retains cumulative savings for files that have not been
 replaced independently since their previous pass.
 
+When a pass finishes, the primary site administrator receives an email with
+the number of files reduced in that pass and the additional space saved. Moodle
+queues the email as an ad hoc task and retries failures according to its task
+retry schedule. Newly uploaded files processed alongside the pass are not
+included in these totals.
+
 Imagick is used when available. If it is unavailable in the cron PHP
 environment, optimization is suspended and the primary site administrator is
 emailed once, until Imagick becomes available or metadata loss is explicitly
