@@ -90,10 +90,12 @@ Feature: Teachers can opt a course out of image optimization
     And I navigate to "Plugins > Admin tools > Image optimizer" in site administration
     And I should see "Save any changes to the settings before re-running image optimization."
     When I follow "Re-run image optimization"
-    Then I should see "Re-encoding an already optimized image may further reduce its quality or remove metadata"
-    When I press "Cancel"
+    Then I should see "Images that were already reduced are re-encoded only if the current settings would change them"
+    And the field "Also re-encode images that were already reduced, even when the current settings would not change them" matches value "0"
+    When I follow "Cancel"
     Then I should see "Scheduled optimization task"
     When I follow "Re-run image optimization"
+    And I set the field "Also re-encode images that were already reduced, even when the current settings would not change them" to "1"
     And I press "Re-run image optimization"
     Then I should see "There are no previously examined images to re-evaluate."
 
