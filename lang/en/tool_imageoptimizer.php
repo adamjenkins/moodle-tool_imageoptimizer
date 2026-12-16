@@ -72,11 +72,13 @@ $string['report:processed'] = 'Date optimized';
 $string['report:processedutc'] = 'Date optimized (UTC)';
 $string['report:reoptimizationactive'] = 'A reoptimization is already queued or in progress. It runs only when image optimization is enabled and allowed.';
 $string['report:reoptimizationbusy'] = 'The reoptimization is currently being processed. Please try again later.';
-$string['report:reoptimizationconfirm'] = 'Re-evaluate all previously examined images, including those that were not reduced, using the settings in effect when the scheduled task runs?<br>The minimum file size does not apply to this pass, but exclusions and safety checks still apply. A file is replaced only if the result is smaller. <b>Re-encoding an already optimized image may further reduce its quality or remove metadata, and the original is not retained.</b>';
+$string['report:reoptimizationconfirm'] = 'Re-evaluate previously examined images, using the settings in effect when the scheduled task runs? Images that were not reduced before are tried again. Images that were already reduced are re-encoded only if the current settings would change them: they are wider or taller than the maximum, or not in the target format. The minimum file size does not apply to this pass, but exclusions and safety checks still apply. A file is replaced only if the result is smaller, and the original is not retained.';
 $string['report:reoptimizationempty'] = 'There are no previously examined images to re-evaluate.';
 $string['report:reoptimizationprogress'] = 'Reoptimization progress: {$a->processed} of {$a->total} files processed ({$a->percent}%). {$a->remaining} files remaining.';
 $string['report:reoptimizationstarted'] = 'Reoptimization has been queued. The scheduled task will process the images in batches when optimization is enabled and allowed.';
 $string['report:reoptimize'] = 'Re-run image optimization';
+$string['report:reoptimizeall'] = 'Also re-encode images that were already reduced, even when the current settings would not change them';
+$string['report:reoptimizeall_warning'] = 'Each re-encode of a compressed image lowers its quality again, usually for a small saving, and may remove metadata. Use this after lowering the compression quality.';
 $string['report:retention'] = 'Totals include files that are still tracked. The scheduled task removes the records of deleted files, checking part of the table at each run.';
 $string['report:savedbytes'] = 'Space saved (bytes)';
 $string['report:savedspace'] = 'Space saved';
@@ -133,6 +135,5 @@ Additional space saved: {$a->size} ({$a->bytes} bytes)
 View the image optimization report:
 {$a->url}';
 $string['task:reoptimizationemailfailed'] = 'Could not email the reoptimization summary to the primary administrator.';
-$string['task:reoptimizationpartial'] = 'These totals are partial because this pass began before summary tracking was available.';
 $string['task:reoptimizationqueuefailed'] = 'Could not queue the reoptimization summary email.';
 $string['task:reoptimizationsubject'] = 'Image reoptimization completed';

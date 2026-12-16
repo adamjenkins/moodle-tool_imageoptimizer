@@ -2,9 +2,14 @@
 
 ## Unreleased
 
-- Administrators can voluntarily re-run optimization on previously examined images, with confirmation and batch processing.
-- The primary administrator receives an email summarizing the additional files reduced and space saved by each reoptimization pass.
-- The site and course reports now show one sortable list instead of separate top-five lists.
+- **Re-run image optimization**, on the report and settings pages: after a settings change,
+  the scheduled task re-examines the images it has already seen, in batches alongside new
+  uploads. Images already reduced are re-encoded only when the new settings would change them
+  (size or format), since every re-encode lowers quality; a checkbox on the confirmation page
+  re-encodes them anyway. The primary administrator is emailed a summary when the pass finishes.
+  Thanks to Badatos (Olivier Bado-Faustin) for the feature (#6).
+- The site and course reports no longer show the "top five" and "recent" lists: every optimized
+  file is in the sortable list below them. Thanks to Badatos (Olivier Bado-Faustin) (#6).
 
 ## v1.5.0
 

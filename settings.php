@@ -137,9 +137,11 @@ if ($hassiteconfig) {
     ));
 
     $reoptimizationurl = new moodle_url('/admin/tool/imageoptimizer/report.php', ['reoptimize' => 1]);
-    $reoptimizationprogress = \tool_imageoptimizer\task\process_images::get_reoptimization_progress();
+    // This file runs whenever the admin tree is built: read only the config here,
+    // and leave the progress figures (a count over the tracking table) to the report.
+    $reoptimizationactive = \tool_imageoptimizer\task\process_images::reoptimization_active();
     $reoptimizationdescription = html_writer::tag('p', get_string('settings:reoptimizationdesc', 'tool_imageoptimizer'));
-    if ($reoptimizationprogress) {
+    if ($reoptimizationactive) {
         $reoptimizationdescription .= html_writer::tag(
             'p',
             get_string('report:reoptimizationactive', 'tool_imageoptimizer'),
@@ -152,7 +154,7 @@ if ($hassiteconfig) {
         $reoptimizationdescription .
         html_writer::tag('p', \tool_imageoptimizer\output\report_table::reoptimization_button(
             $reoptimizationurl,
-            (bool) $reoptimizationprogress
+            $reoptimizationactive
         ))
     ));
 }

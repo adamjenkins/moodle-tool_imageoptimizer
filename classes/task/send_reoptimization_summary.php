@@ -25,7 +25,8 @@
 namespace tool_imageoptimizer\task;
 
 /**
- * Email the primary administrator; Moodle retries the task if sending fails.
+ * Email the primary administrator; Moodle retries the task if sending fails,
+ * but not when email is switched off or the administrator cannot receive it.
  */
 class send_reoptimization_summary extends \core\task\adhoc_task {
     /**
@@ -43,8 +44,8 @@ class send_reoptimization_summary extends \core\task\adhoc_task {
     public function execute() {
         $data = $this->get_custom_data();
         if (
-            !is_object($data) || !isset($data->files, $data->savedbytes, $data->partial) ||
-            !is_int($data->files) || !is_int($data->savedbytes) || !is_bool($data->partial) ||
+            !is_object($data) || !isset($data->files, $data->savedbytes) ||
+            !is_int($data->files) || !is_int($data->savedbytes) ||
             $data->files < 0 || $data->savedbytes < 0
         ) {
             throw new \coding_exception('Invalid image optimizer reoptimization summary');
@@ -57,8 +58,11 @@ class send_reoptimization_summary extends \core\task\adhoc_task {
             'url' => (new \moodle_url('/admin/tool/imageoptimizer/report.php'))->out(false),
         ];
         $body = get_string('task:reoptimizationbody', 'tool_imageoptimizer', $details);
-        if ($data->partial) {
-            $body .= "\n\n" . get_string('task:reoptimizationpartial', 'tool_imageoptimizer');
+        if (!\tool_imageoptimizer\admin_notification::can_receive()) {
+            // Switched off on purpose: retrying cannot deliver it.
+            mtrace('tool_imageoptimizer: reoptimization summary not emailed: email is disabled ' .
+                'or the primary administrator cannot receive email.');
+            return;
         }
         if (!\tool_imageoptimizer\admin_notification::send($this->get_name(), $body)) {
             throw new \moodle_exception('task:reoptimizationemailfailed', 'tool_imageoptimizer');

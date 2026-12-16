@@ -401,7 +401,7 @@ final class process_images_test extends \advanced_testcase {
             + strlen($neworiginal) - (int) $third->optimizedsize;
         $queued = array_values(\core\task\manager::get_adhoc_tasks(send_reoptimization_summary::class));
         $this->assertCount(1, $queued);
-        $this->assertEquals((object) ['files' => 3, 'savedbytes' => $gain, 'partial' => false], $queued[0]->get_custom_data());
+        $this->assertEquals((object) ['files' => 3, 'savedbytes' => $gain], $queued[0]->get_custom_data());
         $sink = $this->redirectEmails();
         $queued[0]->execute();
         $emails = $sink->get_messages();
@@ -461,26 +461,17 @@ final class process_images_test extends \advanced_testcase {
             'percent' => 50,
         ], process_images::get_reoptimization_progress());
 
-        // A pass started by an older version produces an explicitly partial summary.
-        unset($state->total, $state->files, $state->savedbytes, $state->partial);
-        set_config('reoptimization', json_encode($state), 'tool_imageoptimizer');
-        $this->assertEquals((object) [
-            'total' => 2,
-            'processed' => 1,
-            'remaining' => 1,
-            'percent' => 50,
-        ], process_images::get_reoptimization_progress());
         $this->call_protected($task, 'process_reoptimization', [1]);
         $this->assertFalse(get_config('tool_imageoptimizer', 'reoptimization'));
         $queued = array_values(\core\task\manager::get_adhoc_tasks(send_reoptimization_summary::class));
         $this->assertCount(1, $queued);
-        $this->assertEquals((object) ['files' => 0, 'savedbytes' => 0, 'partial' => true], $queued[0]->get_custom_data());
+        $this->assertEquals((object) ['files' => 0, 'savedbytes' => 0], $queued[0]->get_custom_data());
         $sink = $this->redirectEmails();
         $this->expectOutputRegex('/summary emailed/');
         $queued[0]->execute();
         $emails = $sink->get_messages();
         $this->assertCount(1, $emails);
-        $this->assertStringContainsString('These totals are partial', quoted_printable_decode($emails[0]->body));
+        $this->assertStringContainsString('Files reduced: 0', quoted_printable_decode($emails[0]->body));
         $sink->close();
     }
 
@@ -489,22 +480,26 @@ final class process_images_test extends \advanced_testcase {
         $this->resetAfterTest();
         $clock = $this->mock_clock_with_frozen();
         $summary = new send_reoptimization_summary();
-        $summary->set_custom_data(['files' => 0, 'savedbytes' => 0, 'partial' => false]);
+        $summary->set_custom_data(['files' => 0, 'savedbytes' => 0]);
         $taskid = \core\task\manager::queue_adhoc_task($summary);
-        $CFG->noemailever = true;
-        $this->expectOutputRegex('/email is disabled.*summary emailed/s');
+        // A deliverable-looking administrator whose mail Moodle refuses: over the bounce threshold.
+        $CFG->handlebounces = 1;
+        set_user_preference('email_bounce_count', 20, get_admin());
+        set_user_preference('email_send_count', 20, get_admin());
+        $this->expectOutputRegex('/summary emailed/');
         $task = \core\task\manager::get_next_adhoc_task($clock->time(), true, send_reoptimization_summary::class);
         $this->assertInstanceOf(send_reoptimization_summary::class, $task);
         try {
             $task->execute();
-            $this->fail('The email must be retried when sending is disabled.');
+            $this->fail('The email must be retried when sending fails.');
         } catch (\moodle_exception $e) {
             $this->assertSame('task:reoptimizationemailfailed', $e->errorcode);
+            $this->assertDebuggingCalled();
             \core\task\manager::adhoc_task_failed($task, false);
         }
         $this->assertTrue($DB->record_exists('task_adhoc', ['id' => $taskid]));
 
-        $CFG->noemailever = false;
+        $CFG->handlebounces = 0;
         $clock->bump(61);
         $sink = $this->redirectEmails();
         $task = \core\task\manager::get_next_adhoc_task($clock->time(), true, send_reoptimization_summary::class);
@@ -544,7 +539,94 @@ final class process_images_test extends \advanced_testcase {
         $this->assertFalse(get_config('tool_imageoptimizer', 'reoptimization'));
         $queued = array_values(\core\task\manager::get_adhoc_tasks(send_reoptimization_summary::class));
         $this->assertCount(1, $queued);
-        $this->assertEquals((object) ['files' => 0, 'savedbytes' => 0, 'partial' => false], $queued[0]->get_custom_data());
+        $this->assertEquals((object) ['files' => 0, 'savedbytes' => 0], $queued[0]->get_custom_data());
+    }
+
+    /**
+     * Track a JPEG as already optimized, the way an earlier run leaves it.
+     *
+     * @param string $filename
+     * @param int $width
+     * @param int $height
+     * @return \stored_file
+     */
+    private function create_shrunk_jpeg(string $filename, int $width, int $height): \stored_file {
+        global $DB;
+        $image = imagecreatefromstring($this->make_png($width, $height));
+        ob_start();
+        imagejpeg($image, null, 100);
+        $jpeg = ob_get_clean();
+        $file = get_file_storage()->create_file_from_string($this->file_record($filename, 'image/jpeg'), $jpeg);
+        $DB->insert_record('tool_imageoptimizer_files', (object) [
+            'pathnamehash' => $file->get_pathnamehash(),
+            'contextid' => $file->get_contextid(),
+            'component' => $file->get_component(),
+            'filearea' => $file->get_filearea(),
+            'itemid' => $file->get_itemid(),
+            'filename' => $filename,
+            'mimetype' => 'image/jpeg',
+            'originalsize' => $file->get_filesize() + 5000,
+            'optimizedsize' => $file->get_filesize(),
+            'savedbytes' => 5000,
+            'timeprocessed' => 100,
+        ]);
+        return $file;
+    }
+
+    public function test_reoptimization_skips_already_shrunk_images_unless_asked(): void {
+        $this->resetAfterTest();
+        set_config('maxwidth', 150, 'tool_imageoptimizer');
+        set_config('maxheight', 150, 'tool_imageoptimizer');
+        set_config('quality', 70, 'tool_imageoptimizer');
+        set_config('targetformat', 'jpeg', 'tool_imageoptimizer');
+        $fs = get_file_storage();
+        $fits = $this->create_shrunk_jpeg('fits.jpg', 120, 90);
+        $toowide = $this->create_shrunk_jpeg('toowide.jpg', 300, 90);
+        $task = new class extends process_images {
+            /**
+             * Use GD to make this test independent of Imagick.
+             * @return bool
+             */
+            protected function imagick_available(): bool {
+                return false;
+            }
+        };
+
+        // By default, a shrunk image that the settings would not change is not re-encoded.
+        $this->assertSame('started', process_images::start_reoptimization());
+        $this->call_protected($task, 'process_reoptimization', [10]);
+        $this->assertFalse(get_config('tool_imageoptimizer', 'reoptimization'));
+        $same = $fs->get_file($fits->get_contextid(), 'tool_imageoptimizer_test', 'test', 0, '/', 'fits.jpg');
+        $this->assertSame($fits->get_contenthash(), $same->get_contenthash());
+        $wide = $fs->get_file($fits->get_contextid(), 'tool_imageoptimizer_test', 'test', 0, '/', 'toowide.jpg');
+        $this->assertSame(150, $wide->get_imageinfo()['width']);
+        $this->assertNotSame($toowide->get_contenthash(), $wide->get_contenthash());
+
+        // Asked for every image, it is re-encoded too.
+        $this->assertSame('started', process_images::start_reoptimization(true));
+        $this->call_protected($task, 'process_reoptimization', [10]);
+        $refit = $fs->get_file($fits->get_contextid(), 'tool_imageoptimizer_test', 'test', 0, '/', 'fits.jpg');
+        $this->assertNotSame($fits->get_contenthash(), $refit->get_contenthash());
+        $this->assertLessThan($fits->get_filesize(), $refit->get_filesize());
+    }
+
+    public function test_reoptimization_summary_finishes_when_email_is_off(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        $CFG->noemailever = true;
+        $summary = new send_reoptimization_summary();
+        $summary->set_custom_data(['files' => 1, 'savedbytes' => 10]);
+        $this->expectOutputRegex('/summary not emailed/');
+        $summary->execute();
+    }
+
+    public function test_unreadable_reoptimization_state_is_cleared_not_thrown(): void {
+        $this->resetAfterTest();
+        set_config('reoptimization', '{not json', 'tool_imageoptimizer');
+        $this->assertNull(process_images::get_reoptimization_progress());
+        $this->expectOutputRegex('/could not be read/');
+        $this->call_protected(new process_images(), 'process_reoptimization', [10]);
+        $this->assertFalse(get_config('tool_imageoptimizer', 'reoptimization'));
     }
 
     public function test_missing_imagick_requires_consent_and_notifies_once(): void {

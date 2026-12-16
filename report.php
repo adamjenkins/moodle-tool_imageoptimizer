@@ -37,7 +37,7 @@ $url = new moodle_url('/admin/tool/imageoptimizer/report.php');
 $reoptimize = optional_param('reoptimize', 0, PARAM_BOOL);
 if ($reoptimize && data_submitted()) {
     require_sesskey();
-    $result = process_images::start_reoptimization();
+    $result = process_images::start_reoptimization(optional_param('all', 0, PARAM_BOOL));
     redirect($url, get_string('report:reoptimization' . $result, 'tool_imageoptimizer'));
 }
 
@@ -48,11 +48,26 @@ $PAGE->set_heading(get_string('pluginname', 'tool_imageoptimizer'));
 if ($reoptimize) {
     echo $OUTPUT->header();
     echo $OUTPUT->heading(get_string('report:reoptimize', 'tool_imageoptimizer'));
-    $confirmurl = new moodle_url($url, ['reoptimize' => 1]);
-    echo $OUTPUT->confirm(
-        get_string('report:reoptimizationconfirm', 'tool_imageoptimizer'),
-        new single_button($confirmurl, get_string('report:reoptimize', 'tool_imageoptimizer'), 'post'),
-        new single_button($url, get_string('cancel'), 'get')
+    // A confirmation with one choice: also re-encode images already reduced (off by default).
+    $form = html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'sesskey', 'value' => sesskey()]) .
+        html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'reoptimize', 'value' => 1]) .
+        html_writer::div(
+            html_writer::checkbox('all', 1, false, get_string('report:reoptimizeall', 'tool_imageoptimizer'), [
+                'id' => 'tool_imageoptimizer_reoptimizeall',
+                'class' => 'form-check-input',
+            ], ['class' => 'form-check-label']) .
+            html_writer::div(get_string('report:reoptimizeall_warning', 'tool_imageoptimizer'), 'form-text text-muted'),
+            'form-check mb-3'
+        ) .
+        html_writer::tag('button', get_string('report:reoptimize', 'tool_imageoptimizer'), [
+            'type' => 'submit',
+            'class' => 'btn btn-primary me-2',
+        ]) .
+        html_writer::link($url, get_string('cancel'), ['class' => 'btn btn-secondary']);
+    echo $OUTPUT->box(
+        html_writer::tag('p', get_string('report:reoptimizationconfirm', 'tool_imageoptimizer')) .
+        html_writer::tag('form', $form, ['method' => 'post', 'action' => $url->out(false)]),
+        'generalbox'
     );
     echo $OUTPUT->footer();
     exit;

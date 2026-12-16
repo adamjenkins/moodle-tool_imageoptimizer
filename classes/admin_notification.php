@@ -36,17 +36,24 @@ class admin_notification {
      * @return bool whether Moodle accepted the email for delivery
      */
     public static function send(string $subject, string $body): bool {
-        global $CFG;
-
-        $admin = get_admin();
-        if (
-            !empty($CFG->noemailever) || !$admin || !empty($admin->suspended) ||
-            (isset($admin->auth) && $admin->auth === 'nologin') ||
-            strcasecmp(substr($admin->email ?? '', -8), '.invalid') === 0
-        ) {
+        if (!self::can_receive()) {
             mtrace('tool_imageoptimizer: email is disabled or the primary administrator cannot receive email.');
             return false;
         }
-        return email_to_user($admin, \core_user::get_noreply_user(), $subject, $body);
+        return email_to_user(get_admin(), \core_user::get_noreply_user(), $subject, $body);
+    }
+
+    /**
+     * Whether the site sends email and the primary administrator can receive it.
+     *
+     * @return bool false when email is switched off or the account cannot receive it
+     */
+    public static function can_receive(): bool {
+        global $CFG;
+
+        $admin = get_admin();
+        return empty($CFG->noemailever) && $admin && empty($admin->suspended) &&
+            !(isset($admin->auth) && $admin->auth === 'nologin') &&
+            strcasecmp(substr($admin->email ?? '', -8), '.invalid') !== 0;
     }
 }

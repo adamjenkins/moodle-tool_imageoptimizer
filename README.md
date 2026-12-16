@@ -41,6 +41,15 @@ exclusions and the safety checks. It uses the settings in effect during each
 run, and only replaces a file when the result is smaller. A new pass cannot be
 started while one is already queued or running.
 
+By default the pass leaves alone an image that was already reduced, unless the
+current settings would change it: it is wider or taller than the maximum, or not
+in the target format. Re-encoding a compressed image lowers its quality again
+each time, usually for a small saving. To re-encode those images anyway, for
+example after lowering the compression quality, tick **Also re-encode images
+that were already reduced** on the confirmation page. When the pass finishes,
+the primary administrator is emailed the number of files reduced and the space
+saved; nothing is sent, and nothing is retried, when the site sends no email.
+
 Re-encoding can further reduce image quality or remove metadata, even if the
 file format is unchanged. No original backup is retained. The pass waits while
 optimization is disabled or suspended; progress resumes with the scheduled

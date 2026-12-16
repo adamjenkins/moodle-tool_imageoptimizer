@@ -6,12 +6,29 @@ All notable changes to `tool_imageoptimizer` are documented here.
 
 ### Added
 
-- A confirmation-protected manual reoptimization pass over previously examined files, processed in bounded batches.
-- An administrator email summarizing each completed reoptimization pass, sent by a retryable Moodle ad hoc task.
+- A confirmation-protected manual reoptimization pass over previously examined files, processed in
+  bounded batches alongside new uploads. Thanks to Badatos (Olivier Bado-Faustin) for the pull
+  request (#6).
+- By default the pass skips images that were already reduced and that the current settings would
+  not change (within the maximum dimensions and in the target format), because each lossy
+  re-encode lowers quality. A checkbox on the confirmation page re-encodes them as well.
+- An administrator email summarizing each completed pass, sent by a Moodle ad hoc task that is
+  retried when sending fails. Thanks to Badatos (Olivier Bado-Faustin) (#6).
 
 ### Changed
 
-- Removed the duplicate top-five lists from the site and course reports; the paged list remains sortable.
+- Removed the duplicate top-five and recent lists from the site and course reports; the paged
+  list remains sortable. Thanks to Badatos (Olivier Bado-Faustin) (#6).
+- The settings page no longer counts the tracking table; the pass's progress is shown on the
+  report only.
+- The pass's position is saved once per batch instead of after every file.
+
+### Fixed (in the unreleased #6 code)
+
+- The summary task no longer fails and retries when the site sends no email or the primary
+  administrator cannot receive it.
+- An unreadable pass state no longer throws on the report and settings pages; the scheduled task
+  clears it and a new pass can be started.
 
 ## [1.5.0] - 2026-12-15
 

@@ -210,9 +210,11 @@ class process_images extends \core\task\scheduled_task {
     /**
      * Queue a bounded pass over the tracking rows that exist now.
      *
+     * @param bool $all also re-encode images that an earlier run already reduced
+     *                  and that the current settings would not change
      * @return string started, active, busy, or empty
      */
-    public static function start_reoptimization(): string {
+    public static function start_reoptimization(bool $all = false): string {
         global $DB;
 
         $factory = \core\lock\lock_config::get_lock_factory('tool_imageoptimizer');
@@ -221,11 +223,13 @@ class process_images extends \core\task\scheduled_task {
             return 'busy';
         }
         try {
-            if (get_config('tool_imageoptimizer', 'reoptimization')) {
+            // An unreadable state is not an active pass: it is replaced.
+            if (self::read_reoptimization_state() !== null) {
                 return 'active';
             }
             $lastid = (int) $DB->get_field_sql('SELECT MAX(id) FROM {tool_imageoptimizer_files}');
             if (!$lastid) {
+                unset_config('reoptimization', 'tool_imageoptimizer');
                 return 'empty';
             }
             set_config('reoptimization', json_encode([
@@ -236,14 +240,49 @@ class process_images extends \core\task\scheduled_task {
                     'id <= :lastid',
                     ['lastid' => $lastid]
                 ),
+                'all' => $all,
                 'files' => 0,
                 'savedbytes' => 0,
-                'partial' => false,
             ]), 'tool_imageoptimizer');
             return 'started';
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * Whether a pass is queued or running. Reads only the plugin config, so
+     * pages that must stay cheap (the admin settings tree) can call it.
+     *
+     * @return bool
+     */
+    public static function reoptimization_active(): bool {
+        return self::read_reoptimization_state() !== null;
+    }
+
+    /**
+     * Read the stored pass.
+     *
+     * @return \stdClass|null the pass, or null when there is none or it cannot be read
+     */
+    private static function read_reoptimization_state(): ?\stdClass {
+        $value = get_config('tool_imageoptimizer', 'reoptimization');
+        if (!$value) {
+            return null;
+        }
+        $state = json_decode($value);
+        if (
+            !is_object($state) ||
+            !isset($state->cursor, $state->lastid, $state->total, $state->files, $state->savedbytes) ||
+            !is_int($state->cursor) || !is_int($state->lastid) || !is_int($state->total) ||
+            !is_int($state->files) || !is_int($state->savedbytes) ||
+            $state->cursor < 0 || $state->lastid < 1 || $state->cursor > $state->lastid ||
+            $state->total < 0 || $state->files < 0 || $state->savedbytes < 0
+        ) {
+            return null;
+        }
+        $state->all = !empty($state->all);
+        return $state;
     }
 
     /**
@@ -254,38 +293,22 @@ class process_images extends \core\task\scheduled_task {
     public static function get_reoptimization_progress(): ?\stdClass {
         global $DB;
 
-        $value = get_config('tool_imageoptimizer', 'reoptimization');
-        if (!$value) {
+        $state = self::read_reoptimization_state();
+        if ($state === null) {
             return null;
-        }
-        $state = json_decode($value, false, 512, JSON_THROW_ON_ERROR);
-        if (
-            !is_object($state) || !isset($state->cursor, $state->lastid) ||
-            !is_int($state->cursor) || !is_int($state->lastid) ||
-            $state->cursor < 0 || $state->lastid < 1 || $state->cursor > $state->lastid
-        ) {
-            throw new \coding_exception('Invalid image optimizer reoptimization state');
-        }
-        $total = $state->total ?? (int) $DB->count_records_select(
-            'tool_imageoptimizer_files',
-            'id <= :lastid',
-            ['lastid' => $state->lastid]
-        );
-        if (!is_int($total) || $total < 0) {
-            throw new \coding_exception('Invalid image optimizer reoptimization total');
         }
         $remaining = (int) $DB->count_records_select(
             'tool_imageoptimizer_files',
             'id > :cursor AND id <= :lastid',
             ['cursor' => $state->cursor, 'lastid' => $state->lastid]
         );
-        $processed = max(0, $total - $remaining);
+        $processed = max(0, $state->total - $remaining);
 
         return (object) [
-            'total' => $total,
+            'total' => $state->total,
             'processed' => $processed,
             'remaining' => $remaining,
-            'percent' => $total ? (int) floor($processed * 100 / $total) : 100,
+            'percent' => $state->total ? (int) floor($processed * 100 / $state->total) : 100,
         ];
     }
 
@@ -307,41 +330,15 @@ class process_images extends \core\task\scheduled_task {
             return;
         }
         try {
-            $value = get_config('tool_imageoptimizer', 'reoptimization');
-            if (!$value) {
+            if (!get_config('tool_imageoptimizer', 'reoptimization')) {
                 return;
             }
-            $state = json_decode($value, false, 512, JSON_THROW_ON_ERROR);
-            if (
-                !is_object($state) || !isset($state->cursor, $state->lastid) ||
-                !is_int($state->cursor) || !is_int($state->lastid) ||
-                $state->cursor < 0 || $state->lastid < 1 || $state->cursor > $state->lastid
-            ) {
-                throw new \coding_exception('Invalid image optimizer reoptimization state');
-            }
-            if (!isset($state->total)) {
-                // A pass started before progress tracking was introduced.
-                $state->total = (int) $DB->count_records_select(
-                    'tool_imageoptimizer_files',
-                    'id <= :lastid',
-                    ['lastid' => $state->lastid]
-                );
-            }
-            if (!is_int($state->total) || $state->total < 0) {
-                throw new \coding_exception('Invalid image optimizer reoptimization total');
-            }
-            if (!isset($state->files) && !isset($state->savedbytes) && !isset($state->partial)) {
-                // A pass started before summary counters were introduced.
-                $state->files = 0;
-                $state->savedbytes = 0;
-                $state->partial = $state->cursor > 0;
-            }
-            if (
-                !isset($state->files, $state->savedbytes, $state->partial) ||
-                !is_int($state->files) || !is_int($state->savedbytes) || !is_bool($state->partial) ||
-                $state->files < 0 || $state->savedbytes < 0
-            ) {
-                throw new \coding_exception('Invalid image optimizer reoptimization counters');
+            $state = self::read_reoptimization_state();
+            if ($state === null) {
+                mtrace('tool_imageoptimizer: the reoptimization state could not be read and has been cleared; ' .
+                    'start the pass again from the report.');
+                unset_config('reoptimization', 'tool_imageoptimizer');
+                return;
             }
 
             $tracking = $DB->get_records_select(
@@ -383,27 +380,41 @@ class process_images extends \core\task\scheduled_task {
 
             $fs = get_file_storage();
             $filesystem = $fs->get_file_system();
-            foreach ($tracking as $id => $row) {
-                if (isset($files[$id])) {
-                    $file = $fs->get_file_instance($files[$id]);
-                    if ($filesystem->is_file_readable_locally_by_storedfile($file)) {
-                        try {
-                            $savedbytes = $this->optimize_file($file, $row);
-                            if ($savedbytes > 0) {
-                                $state->files++;
-                                $state->savedbytes += $savedbytes;
+            $finished = false;
+            try {
+                foreach ($tracking as $id => $row) {
+                    if (isset($files[$id])) {
+                        $file = $fs->get_file_instance($files[$id]);
+                        if ($filesystem->is_file_readable_locally_by_storedfile($file)) {
+                            // An image that an earlier run reduced, and that has not
+                            // changed since, is re-encoded only when the settings
+                            // would change it (unless every image was asked for):
+                            // each lossy re-encode lowers its quality again.
+                            $onlyifchanged = !$state->all && (int) $row->savedbytes > 0
+                                && (int) $row->optimizedsize === (int) $file->get_filesize();
+                            try {
+                                $savedbytes = $this->optimize_file($file, $row, $onlyifchanged);
+                                if ($savedbytes > 0) {
+                                    $state->files++;
+                                    $state->savedbytes += $savedbytes;
+                                }
+                            } catch (\Throwable $e) {
+                                mtrace('tool_imageoptimizer: failed to reprocess file id ' .
+                                    $file->get_id() . ': ' . $e->getMessage());
                             }
-                        } catch (\Throwable $e) {
-                            mtrace('tool_imageoptimizer: failed to reprocess file id ' .
-                                $file->get_id() . ': ' . $e->getMessage());
                         }
                     }
+                    $state->cursor = (int) $id;
                 }
-                $state->cursor = (int) $id;
-                set_config('reoptimization', json_encode($state), 'tool_imageoptimizer');
-            }
-            if ($state->cursor >= $state->lastid || count($tracking) < $limit) {
-                self::finish_reoptimization($state);
+                if ($state->cursor >= $state->lastid || count($tracking) < $limit) {
+                    self::finish_reoptimization($state);
+                    $finished = true;
+                }
+            } finally {
+                // Saved once per batch, and also when the batch stops early.
+                if (!$finished) {
+                    set_config('reoptimization', json_encode($state), 'tool_imageoptimizer');
+                }
             }
         } finally {
             $lock->release();
@@ -423,7 +434,6 @@ class process_images extends \core\task\scheduled_task {
         $task->set_custom_data([
             'files' => $state->files,
             'savedbytes' => $state->savedbytes,
-            'partial' => $state->partial,
         ]);
         if (!\core\task\manager::queue_adhoc_task($task)) {
             throw new \moodle_exception('task:reoptimizationqueuefailed', 'tool_imageoptimizer');
@@ -542,9 +552,11 @@ class process_images extends \core\task\scheduled_task {
      *
      * @param \stored_file $file
      * @param \stdClass|null $tracking existing tracking row when re-evaluating
+     * @param bool $onlyifchanged leave the file alone when it already fits the
+     *                            maximum dimensions and is in the target format
      * @return int number of bytes saved in this pass
      */
-    protected function optimize_file(\stored_file $file, ?\stdClass $tracking = null): int {
+    protected function optimize_file(\stored_file $file, ?\stdClass $tracking = null, bool $onlyifchanged = false): int {
         $originalsize = $file->get_filesize();
         $content = $file->get_content();
 
@@ -590,6 +602,15 @@ class process_images extends \core\task\scheduled_task {
         $targetformat = get_config('tool_imageoptimizer', 'targetformat');
 
         $format = $this->resolve_target_format($file->get_mimetype(), $targetformat);
+
+        if (
+            $onlyifchanged && $imageinfo[0] <= $maxwidth && $imageinfo[1] <= $maxheight
+            && $format['mimetype'] === $file->get_mimetype()
+        ) {
+            // Already reduced, and these settings would only re-encode it at a
+            // lower quality: keep the file and its tracking row as they are.
+            return 0;
+        }
 
         if ($format['format'] === 'avif' && !static::can_write_avif()) {
             // No AVIF encoder here: leave the file as it is rather than store
