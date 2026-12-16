@@ -115,16 +115,19 @@ echo html_writer::tag('p', get_string('report:statsbuilt', 'tool_imageoptimizer'
 
 echo $OUTPUT->heading(get_string('report:task', 'tool_imageoptimizer'), 3, 'mt-3');
 echo report_table::scheduled_task();
-if (get_config('tool_imageoptimizer', 'reoptimization')) {
+$reoptimizationprogress = process_images::get_reoptimization_progress();
+if ($reoptimizationprogress) {
     echo $OUTPUT->notification(
         get_string('report:reoptimizationactive', 'tool_imageoptimizer'),
         \core\output\notification::NOTIFY_INFO
     );
+    echo $OUTPUT->notification(
+        get_string('report:reoptimizationprogress', 'tool_imageoptimizer', $reoptimizationprogress),
+        \core\output\notification::NOTIFY_INFO
+    );
 }
 $reoptimizationurl = new moodle_url($url, ['reoptimize' => 1]);
-echo html_writer::tag('p', html_writer::link($reoptimizationurl, get_string('report:reoptimize', 'tool_imageoptimizer'), [
-    'class' => 'btn btn-secondary',
-]));
+echo html_writer::tag('p', report_table::reoptimization_button($reoptimizationurl, (bool) $reoptimizationprogress));
 
 echo $OUTPUT->heading(get_string('report:allfiles', 'tool_imageoptimizer'), 3, 'mt-3');
 $downloadurl = new moodle_url($url, ['download' => 'csv']);

@@ -83,6 +83,20 @@ final class report_test extends \advanced_testcase {
         $this->assertSame(0, (int) $summary->savedbytes);
     }
 
+    public function test_reoptimization_button_is_disabled_while_a_pass_is_active(): void {
+        $url = new \moodle_url('/admin/tool/imageoptimizer/report.php', ['reoptimize' => 1]);
+
+        $button = \tool_imageoptimizer\output\report_table::reoptimization_button($url, true);
+        $this->assertStringContainsString('<button', $button);
+        $this->assertStringContainsString('disabled="disabled"', $button);
+        $this->assertStringNotContainsString('href=', $button);
+
+        $link = \tool_imageoptimizer\output\report_table::reoptimization_button($url, false);
+        $this->assertStringContainsString('<a', $link);
+        $this->assertStringContainsString('href=', $link);
+        $this->assertStringNotContainsString('disabled=', $link);
+    }
+
     public function test_scheduled_task_status_in_report(): void {
         global $DB, $PAGE;
         $this->resetAfterTest();

@@ -76,6 +76,7 @@ Feature: Teachers can opt a course out of image optimization
     Given I log in as "admin"
     When I navigate to "Reports > Image optimization report" in site administration
     Then I should see "Scheduled optimization task"
+    And I should see "processes queued reoptimizations"
     And I should see "Optimized files"
     And I should not see "Top 5 files by space saved"
     And I should not see "Five most recent optimizations"

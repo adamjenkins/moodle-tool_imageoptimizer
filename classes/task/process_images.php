@@ -231,6 +231,11 @@ class process_images extends \core\task\scheduled_task {
             set_config('reoptimization', json_encode([
                 'cursor' => 0,
                 'lastid' => $lastid,
+                'total' => (int) $DB->count_records_select(
+                    'tool_imageoptimizer_files',
+                    'id <= :lastid',
+                    ['lastid' => $lastid]
+                ),
                 'files' => 0,
                 'savedbytes' => 0,
                 'partial' => false,
@@ -239,6 +244,49 @@ class process_images extends \core\task\scheduled_task {
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * Get the current reoptimization queue progress.
+     *
+     * @return \stdClass|null total, processed, remaining, and percent; null when inactive
+     */
+    public static function get_reoptimization_progress(): ?\stdClass {
+        global $DB;
+
+        $value = get_config('tool_imageoptimizer', 'reoptimization');
+        if (!$value) {
+            return null;
+        }
+        $state = json_decode($value, false, 512, JSON_THROW_ON_ERROR);
+        if (
+            !is_object($state) || !isset($state->cursor, $state->lastid) ||
+            !is_int($state->cursor) || !is_int($state->lastid) ||
+            $state->cursor < 0 || $state->lastid < 1 || $state->cursor > $state->lastid
+        ) {
+            throw new \coding_exception('Invalid image optimizer reoptimization state');
+        }
+        $total = $state->total ?? (int) $DB->count_records_select(
+            'tool_imageoptimizer_files',
+            'id <= :lastid',
+            ['lastid' => $state->lastid]
+        );
+        if (!is_int($total) || $total < 0) {
+            throw new \coding_exception('Invalid image optimizer reoptimization total');
+        }
+        $remaining = (int) $DB->count_records_select(
+            'tool_imageoptimizer_files',
+            'id > :cursor AND id <= :lastid',
+            ['cursor' => $state->cursor, 'lastid' => $state->lastid]
+        );
+        $processed = max(0, $total - $remaining);
+
+        return (object) [
+            'total' => $total,
+            'processed' => $processed,
+            'remaining' => $remaining,
+            'percent' => $total ? (int) floor($processed * 100 / $total) : 100,
+        ];
     }
 
     /**
@@ -270,6 +318,17 @@ class process_images extends \core\task\scheduled_task {
                 $state->cursor < 0 || $state->lastid < 1 || $state->cursor > $state->lastid
             ) {
                 throw new \coding_exception('Invalid image optimizer reoptimization state');
+            }
+            if (!isset($state->total)) {
+                // A pass started before progress tracking was introduced.
+                $state->total = (int) $DB->count_records_select(
+                    'tool_imageoptimizer_files',
+                    'id <= :lastid',
+                    ['lastid' => $state->lastid]
+                );
+            }
+            if (!is_int($state->total) || $state->total < 0) {
+                throw new \coding_exception('Invalid image optimizer reoptimization total');
             }
             if (!isset($state->files) && !isset($state->savedbytes) && !isset($state->partial)) {
                 // A pass started before summary counters were introduced.

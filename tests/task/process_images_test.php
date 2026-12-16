@@ -441,6 +441,12 @@ final class process_images_test extends \advanced_testcase {
         $firstid = $create('first.png');
         $lastid = $create('second.png');
         $this->assertSame('started', process_images::start_reoptimization());
+        $this->assertEquals((object) [
+            'total' => 2,
+            'processed' => 0,
+            'remaining' => 2,
+            'percent' => 0,
+        ], process_images::get_reoptimization_progress());
         $create('later.png');
         $task = new process_images();
 
@@ -448,10 +454,22 @@ final class process_images_test extends \advanced_testcase {
         $state = json_decode(get_config('tool_imageoptimizer', 'reoptimization'));
         $this->assertSame($firstid, $state->cursor);
         $this->assertSame($lastid, $state->lastid);
+        $this->assertEquals((object) [
+            'total' => 2,
+            'processed' => 1,
+            'remaining' => 1,
+            'percent' => 50,
+        ], process_images::get_reoptimization_progress());
 
         // A pass started by an older version produces an explicitly partial summary.
-        unset($state->files, $state->savedbytes, $state->partial);
+        unset($state->total, $state->files, $state->savedbytes, $state->partial);
         set_config('reoptimization', json_encode($state), 'tool_imageoptimizer');
+        $this->assertEquals((object) [
+            'total' => 2,
+            'processed' => 1,
+            'remaining' => 1,
+            'percent' => 50,
+        ], process_images::get_reoptimization_progress());
         $this->call_protected($task, 'process_reoptimization', [1]);
         $this->assertFalse(get_config('tool_imageoptimizer', 'reoptimization'));
         $queued = array_values(\core\task\manager::get_adhoc_tasks(send_reoptimization_summary::class));

@@ -59,6 +59,26 @@ class report_table {
     }
 
     /**
+     * Render the reoptimization control, disabled while a pass is active.
+     *
+     * @param \moodle_url $url Reoptimization confirmation URL.
+     * @param bool $active Whether a reoptimization is queued or running.
+     * @return string
+     */
+    public static function reoptimization_button(\moodle_url $url, bool $active): string {
+        $label = get_string('report:reoptimize', 'tool_imageoptimizer');
+        if ($active) {
+            return \html_writer::tag('button', $label, [
+                'type' => 'button',
+                'class' => 'btn btn-secondary',
+                'disabled' => 'disabled',
+                'title' => get_string('report:reoptimizationactive', 'tool_imageoptimizer'),
+            ]);
+        }
+        return \html_writer::link($url, $label, ['class' => 'btn btn-secondary']);
+    }
+
+    /**
      * Render summary totals.
      *
      * @param \stdClass $summary Report totals.
