@@ -49,7 +49,7 @@ $string['privacy:metadata:tool_imageoptimizer_files:originalsize'] = 'The size o
 $string['privacy:metadata:tool_imageoptimizer_files:pathnamehash'] = 'The path hash identifying the processed file within Moodle\'s file storage.';
 $string['privacy:metadata:tool_imageoptimizer_files:timeprocessed'] = 'The time the file was processed.';
 $string['privacy:metadata:tool_imageoptimizer_files:userid'] = 'The ID of the user who owned the file when it was processed.';
-$string['report:allfiles'] = 'All optimized files';
+$string['report:allfiles'] = 'Optimized files';
 $string['report:context'] = 'Context';
 $string['report:contextunavailable'] = 'File or context no longer available';
 $string['report:downloadcsv'] = 'Download this list (CSV)';
@@ -70,18 +70,23 @@ $string['report:originalbytes'] = 'Size before optimization (bytes)';
 $string['report:originalsize'] = 'Size before optimization';
 $string['report:processed'] = 'Date optimized';
 $string['report:processedutc'] = 'Date optimized (UTC)';
-$string['report:recent'] = 'Five most recent optimizations';
+$string['report:reoptimizationactive'] = 'A reoptimization is already queued or in progress. It runs only when image optimization is enabled and allowed.';
+$string['report:reoptimizationbusy'] = 'The reoptimization is currently being processed. Please try again later.';
+$string['report:reoptimizationconfirm'] = 'Re-evaluate all previously examined images, including those that were not reduced, using the settings in effect when the scheduled task runs?<br>The minimum file size does not apply to this pass, but exclusions and safety checks still apply. A file is replaced only if the result is smaller. <b>Re-encoding an already optimized image may further reduce its quality or remove metadata, and the original is not retained.</b>';
+$string['report:reoptimizationempty'] = 'There are no previously examined images to re-evaluate.';
+$string['report:reoptimizationprogress'] = 'Reoptimization progress: {$a->processed} of {$a->total} files processed ({$a->percent}%). {$a->remaining} files remaining.';
+$string['report:reoptimizationstarted'] = 'Reoptimization has been queued. The scheduled task will process the images in batches when optimization is enabled and allowed.';
+$string['report:reoptimize'] = 'Re-run image optimization';
 $string['report:retention'] = 'Totals include files that are still tracked. The scheduled task removes the records of deleted files, checking part of the table at each run.';
 $string['report:savedbytes'] = 'Space saved (bytes)';
 $string['report:savedspace'] = 'Space saved';
 $string['report:settings'] = 'Image optimizer settings';
-$string['report:statsbuilt'] = 'Totals and the two short lists as of {$a}. The scheduled task updates them after each run that changes them.';
+$string['report:statsbuilt'] = 'Totals as of {$a}. The scheduled task updates them after each run that changes them.';
 $string['report:suspended'] = 'Image optimization is suspended: when the scheduled task last ran, Imagick was not available to it and metadata loss with GD has not been accepted. Install the PHP Imagick extension for cron, or accept metadata loss in the settings.';
 $string['report:task'] = 'Scheduled optimization task';
 $string['report:taskmissing'] = 'The scheduled optimization task was not found. Check the scheduled tasks configuration.';
-$string['report:tasknote'] = 'The task may run without optimizing images if image optimization is disabled. Scheduled runs require Moodle cron to be running.';
+$string['report:tasknote'] = 'This task optimizes eligible uploaded images and processes queued reoptimizations. It may run without optimizing images if image optimization is disabled. Scheduled runs require Moodle cron to be running.';
 $string['report:title'] = 'Image optimization report';
-$string['report:topsavings'] = 'Top 5 files by space saved';
 $string['report:value'] = 'Value';
 $string['report:viewcontext'] = 'View context';
 $string['report:viewtask'] = 'View scheduled task';
@@ -108,6 +113,7 @@ $string['settings:minsizekb_desc'] = 'Only images strictly larger than this size
 $string['settings:optimizationheading'] = 'Optimization settings';
 $string['settings:quality'] = 'Compression quality (1-100)';
 $string['settings:quality_desc'] = 'Quality used when re-encoding lossy formats such as JPEG, WEBP or AVIF.';
+$string['settings:reoptimizationdesc'] = 'Save any changes to the settings before re-running image optimization.';
 $string['settings:selectionheading'] = 'Image selection';
 $string['settings:targetformat'] = 'Target format';
 $string['settings:targetformat_desc'] = 'Convert optimized images to this format. "Keep original" preserves the existing format, except that non-animated GIF images are converted to PNG to preserve transparency. Animated images are not optimized. The filename is never changed, so converting format means the file extension and its actual content may no longer match (this does not affect how the image displays).';
@@ -119,3 +125,14 @@ Install the Imagick PHP extension in the environment running Moodle cron, or exp
 Once one of these actions is taken, optimization can resume on the next scheduled run. The original files are not retained.';
 $string['task:imagickmissingsubject'] = 'Image optimization suspended: Imagick is unavailable';
 $string['task:processimages'] = 'Optimize uploaded images';
+$string['task:reoptimizationbody'] = 'The requested image reoptimization has finished.
+
+Files reduced: {$a->files}
+Additional space saved: {$a->size} ({$a->bytes} bytes)
+
+View the image optimization report:
+{$a->url}';
+$string['task:reoptimizationemailfailed'] = 'Could not email the reoptimization summary to the primary administrator.';
+$string['task:reoptimizationpartial'] = 'These totals are partial because this pass began before summary tracking was available.';
+$string['task:reoptimizationqueuefailed'] = 'Could not queue the reoptimization summary email.';
+$string['task:reoptimizationsubject'] = 'Image reoptimization completed';

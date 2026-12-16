@@ -135,4 +135,24 @@ if ($hassiteconfig) {
             'avif' => get_string('format:avif', 'tool_imageoptimizer'),
         ]
     ));
+
+    $reoptimizationurl = new moodle_url('/admin/tool/imageoptimizer/report.php', ['reoptimize' => 1]);
+    $reoptimizationprogress = \tool_imageoptimizer\task\process_images::get_reoptimization_progress();
+    $reoptimizationdescription = html_writer::tag('p', get_string('settings:reoptimizationdesc', 'tool_imageoptimizer'));
+    if ($reoptimizationprogress) {
+        $reoptimizationdescription .= html_writer::tag(
+            'p',
+            get_string('report:reoptimizationactive', 'tool_imageoptimizer'),
+            ['class' => 'text-muted']
+        );
+    }
+    $settings->add(new admin_setting_heading(
+        'tool_imageoptimizer/reoptimization',
+        '',
+        $reoptimizationdescription .
+        html_writer::tag('p', \tool_imageoptimizer\output\report_table::reoptimization_button(
+            $reoptimizationurl,
+            (bool) $reoptimizationprogress
+        ))
+    ));
 }

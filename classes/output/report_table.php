@@ -59,6 +59,26 @@ class report_table {
     }
 
     /**
+     * Render the reoptimization control, disabled while a pass is active.
+     *
+     * @param \moodle_url $url Reoptimization confirmation URL.
+     * @param bool $active Whether a reoptimization is queued or running.
+     * @return string
+     */
+    public static function reoptimization_button(\moodle_url $url, bool $active): string {
+        $label = get_string('report:reoptimize', 'tool_imageoptimizer');
+        if ($active) {
+            return \html_writer::tag('button', $label, [
+                'type' => 'button',
+                'class' => 'btn btn-secondary',
+                'disabled' => 'disabled',
+                'title' => get_string('report:reoptimizationactive', 'tool_imageoptimizer'),
+            ]);
+        }
+        return \html_writer::link($url, $label, ['class' => 'btn btn-secondary']);
+    }
+
+    /**
      * Render summary totals.
      *
      * @param \stdClass $summary Report totals.
@@ -75,38 +95,6 @@ class report_table {
             [get_string('report:filesoptimized', 'tool_imageoptimizer'), (int) $summary->filesoptimized],
             [get_string('report:savedspace', 'tool_imageoptimizer'), display_size((int) $summary->savedbytes)],
         ];
-        return \html_writer::table($table);
-    }
-
-    /**
-     * Render tracked optimized files.
-     *
-     * @param array $files Optimized file records.
-     * @return string
-     */
-    public static function files(array $files): string {
-        if (!$files) {
-            return \html_writer::tag('p', get_string('report:nooptimizations', 'tool_imageoptimizer'));
-        }
-        $table = new \html_table();
-        $table->head = [
-            get_string('report:filename', 'tool_imageoptimizer'),
-            get_string('report:context', 'tool_imageoptimizer'),
-            get_string('report:originalsize', 'tool_imageoptimizer'),
-            get_string('report:optimizedsize', 'tool_imageoptimizer'),
-            get_string('report:savedspace', 'tool_imageoptimizer'),
-            get_string('report:processed', 'tool_imageoptimizer'),
-        ];
-        foreach ($files as $file) {
-            $table->data[] = [
-                self::filename($file),
-                self::context_link($file),
-                display_size((int) $file->originalsize),
-                display_size((int) $file->optimizedsize),
-                display_size((int) $file->savedbytes),
-                userdate($file->timeprocessed),
-            ];
-        }
         return \html_writer::table($table);
     }
 

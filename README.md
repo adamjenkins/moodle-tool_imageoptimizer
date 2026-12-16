@@ -31,6 +31,28 @@ The original is only replaced when the resulting file is smaller.
 With "Keep original", non-animated GIF images are converted to PNG to preserve
 transparency. Animated images are not optimized.
 
+Changing the target format does not automatically revisit images. To
+re-evaluate previously examined images, save the settings and use **Re-run
+image optimization** on the settings page or administrator report. After
+confirmation, the scheduled task works through the files tracked at that time
+in batches, alongside new uploads. This includes images not previously reduced
+and ignores the minimum size threshold, but still respects course and component
+exclusions and the safety checks. It uses the settings in effect during each
+run, and only replaces a file when the result is smaller. A new pass cannot be
+started while one is already queued or running.
+
+Re-encoding can further reduce image quality or remove metadata, even if the
+file format is unchanged. No original backup is retained. The pass waits while
+optimization is disabled or suspended; progress resumes with the scheduled
+task. The report retains cumulative savings for files that have not been
+replaced independently since their previous pass.
+
+When a pass finishes, the primary site administrator receives an email with
+the number of files reduced in that pass and the additional space saved. Moodle
+queues the email as an ad hoc task and retries failures according to its task
+retry schedule. Newly uploaded files processed alongside the pass are not
+included in these totals.
+
 Imagick is used when available. If it is unavailable in the cron PHP
 environment, optimization is suspended and the primary site administrator is
 emailed once, until Imagick becomes available or metadata loss is explicitly
@@ -164,8 +186,7 @@ next run.
 Administrators can view the **Image optimization report** under
 Site administration → Reports or follow the link on the plugin settings page.
 The report also links back to the settings page. It shows the number of tracked
-files, how many were reduced in size, the total bytes saved, the five files
-with the largest savings, the five most recent optimizations, and a paged list
+files, how many were reduced in size, the total bytes saved, and a paged list
 of every optimized file, sortable by space saved or date optimized (the indexed
 columns: sorting a site-wide list on any other column would sort the whole table
 at every page view). The course report's list sorts on every column.
@@ -183,8 +204,8 @@ and CSV; technical errors are logged by the scheduled task, not recorded in the
 report.
 
 The report is built to stay cheap on sites with hundreds of thousands of images.
-The totals and the two short lists are cached; the scheduled task adjusts the
-totals by what each run added or removed, and recounts the whole table only when
+The totals are cached; the scheduled task adjusts them
+by what each run added or removed, and recounts the whole table only when
 the cache is empty or a day old, so neither viewing the report nor a normal run
 reads the whole tracking table. The page shows when the totals were last
 updated. The full list picks each page on the tracking table's indexes alone and

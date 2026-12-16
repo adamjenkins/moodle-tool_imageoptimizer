@@ -108,26 +108,6 @@ class course_report {
     }
 
     /**
-     * Get the course's five files with the largest savings.
-     *
-     * @param \context_course $coursecontext Course context.
-     * @return \stdClass[]
-     */
-    public static function get_top_savings(\context_course $coursecontext): array {
-        return self::get_files($coursecontext, ['savedbytes' => SORT_DESC], 0, report::LIST_SIZE);
-    }
-
-    /**
-     * Get the course's five most recently optimized files.
-     *
-     * @param \context_course $coursecontext Course context.
-     * @return \stdClass[]
-     */
-    public static function get_recent_optimizations(\context_course $coursecontext): array {
-        return self::get_files($coursecontext, ['timeprocessed' => SORT_DESC], 0, report::LIST_SIZE);
-    }
-
-    /**
      * Iterate the course's optimized files for CSV export, most recent first.
      *
      * @param \context_course $coursecontext Course context.

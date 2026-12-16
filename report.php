@@ -29,8 +29,34 @@ require_once($CFG->libdir . '/adminlib.php');
 use tool_imageoptimizer\output\files_table;
 use tool_imageoptimizer\output\report_table;
 use tool_imageoptimizer\report;
+use tool_imageoptimizer\task\process_images;
 
 admin_externalpage_setup('tool_imageoptimizer_report');
+
+$url = new moodle_url('/admin/tool/imageoptimizer/report.php');
+$reoptimize = optional_param('reoptimize', 0, PARAM_BOOL);
+if ($reoptimize && data_submitted()) {
+    require_sesskey();
+    $result = process_images::start_reoptimization();
+    redirect($url, get_string('report:reoptimization' . $result, 'tool_imageoptimizer'));
+}
+
+$PAGE->set_url($url);
+$PAGE->set_title(get_string('report:title', 'tool_imageoptimizer'));
+$PAGE->set_heading(get_string('pluginname', 'tool_imageoptimizer'));
+
+if ($reoptimize) {
+    echo $OUTPUT->header();
+    echo $OUTPUT->heading(get_string('report:reoptimize', 'tool_imageoptimizer'));
+    $confirmurl = new moodle_url($url, ['reoptimize' => 1]);
+    echo $OUTPUT->confirm(
+        get_string('report:reoptimizationconfirm', 'tool_imageoptimizer'),
+        new single_button($confirmurl, get_string('report:reoptimize', 'tool_imageoptimizer'), 'post'),
+        new single_button($url, get_string('cancel'), 'get')
+    );
+    echo $OUTPUT->footer();
+    exit;
+}
 
 $download = optional_param('download', '', PARAM_ALPHA);
 if ($download === 'csv') {
@@ -46,12 +72,7 @@ if ($download === 'csv') {
     throw new invalid_parameter_exception('Unsupported download format');
 }
 
-$url = new moodle_url('/admin/tool/imageoptimizer/report.php');
-$PAGE->set_url($url);
-$PAGE->set_title(get_string('report:title', 'tool_imageoptimizer'));
-$PAGE->set_heading(get_string('pluginname', 'tool_imageoptimizer'));
-
-// Cached totals and lists: viewing this page never aggregates the tracking table.
+// Cached totals: viewing this page never aggregates the tracking table.
 $stats = report::get_site_stats();
 
 echo $OUTPUT->header();
@@ -94,11 +115,19 @@ echo html_writer::tag('p', get_string('report:statsbuilt', 'tool_imageoptimizer'
 
 echo $OUTPUT->heading(get_string('report:task', 'tool_imageoptimizer'), 3, 'mt-3');
 echo report_table::scheduled_task();
-
-echo $OUTPUT->heading(get_string('report:topsavings', 'tool_imageoptimizer'), 3, 'mt-3');
-echo report_table::files($stats->topsavings);
-echo $OUTPUT->heading(get_string('report:recent', 'tool_imageoptimizer'), 3, 'mt-3');
-echo report_table::files($stats->recent);
+$reoptimizationprogress = process_images::get_reoptimization_progress();
+if ($reoptimizationprogress) {
+    echo $OUTPUT->notification(
+        get_string('report:reoptimizationactive', 'tool_imageoptimizer'),
+        \core\output\notification::NOTIFY_INFO
+    );
+    echo $OUTPUT->notification(
+        get_string('report:reoptimizationprogress', 'tool_imageoptimizer', $reoptimizationprogress),
+        \core\output\notification::NOTIFY_INFO
+    );
+}
+$reoptimizationurl = new moodle_url($url, ['reoptimize' => 1]);
+echo html_writer::tag('p', report_table::reoptimization_button($reoptimizationurl, (bool) $reoptimizationprogress));
 
 echo $OUTPUT->heading(get_string('report:allfiles', 'tool_imageoptimizer'), 3, 'mt-3');
 $downloadurl = new moodle_url($url, ['download' => 'csv']);

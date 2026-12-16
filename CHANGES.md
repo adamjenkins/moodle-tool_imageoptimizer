@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Administrators can voluntarily re-run optimization on previously examined images, with confirmation and batch processing.
+- The primary administrator receives an email summarizing the additional files reduced and space saved by each reoptimization pass.
+- The site and course reports now show one sortable list instead of separate top-five lists.
+
 ## v1.5.0
 
 - **Check this before upgrading if your server has no PHP Imagick extension.** GD, the fallback,

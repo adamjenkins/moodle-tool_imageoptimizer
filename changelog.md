@@ -2,6 +2,17 @@
 
 All notable changes to `tool_imageoptimizer` are documented here.
 
+## [Unreleased]
+
+### Added
+
+- A confirmation-protected manual reoptimization pass over previously examined files, processed in bounded batches.
+- An administrator email summarizing each completed reoptimization pass, sent by a retryable Moodle ad hoc task.
+
+### Changed
+
+- Removed the duplicate top-five lists from the site and course reports; the paged list remains sortable.
+
 ## [1.5.0] - 2026-12-15
 
 ### Added
