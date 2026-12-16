@@ -25,8 +25,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'tool_imageoptimizer';
-$plugin->version   = 2026121503;
+$plugin->version   = 2026121600;
 $plugin->requires  = 2025041400;
 $plugin->supported = [500, 503];
-$plugin->release   = '1.5.0';
+$plugin->release   = '1.6.0';
 $plugin->maturity  = MATURITY_STABLE;

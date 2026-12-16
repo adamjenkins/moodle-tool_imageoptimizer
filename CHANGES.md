@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## v1.6.0
 
 - **Re-run image optimization**, on the report and settings pages: after a settings change,
   the scheduled task re-examines the images it has already seen, in batches alongside new

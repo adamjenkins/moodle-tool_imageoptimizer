@@ -2,7 +2,7 @@
 
 All notable changes to `tool_imageoptimizer` are documented here.
 
-## [Unreleased]
+## [1.6.0] - 2026-12-16
 
 ### Added
 
@@ -13,22 +13,15 @@ All notable changes to `tool_imageoptimizer` are documented here.
   not change (within the maximum dimensions and in the target format), because each lossy
   re-encode lowers quality. A checkbox on the confirmation page re-encodes them as well.
 - An administrator email summarizing each completed pass, sent by a Moodle ad hoc task that is
-  retried when sending fails. Thanks to Badatos (Olivier Bado-Faustin) (#6).
+  retried when sending fails, and skipped without retries when the site sends no email or the
+  primary administrator cannot receive it. Thanks to Badatos (Olivier Bado-Faustin) (#6).
+- An unreadable pass state is treated as no pass: the scheduled task clears it and a new pass can
+  be started.
 
 ### Changed
 
 - Removed the duplicate top-five and recent lists from the site and course reports; the paged
   list remains sortable. Thanks to Badatos (Olivier Bado-Faustin) (#6).
-- The settings page no longer counts the tracking table; the pass's progress is shown on the
-  report only.
-- The pass's position is saved once per batch instead of after every file.
-
-### Fixed (in the unreleased #6 code)
-
-- The summary task no longer fails and retries when the site sends no email or the primary
-  administrator cannot receive it.
-- An unreadable pass state no longer throws on the report and settings pages; the scheduled task
-  clears it and a new pass can be started.
 
 ## [1.5.0] - 2026-12-15
 
