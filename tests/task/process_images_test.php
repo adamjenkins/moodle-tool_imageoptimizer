@@ -176,6 +176,143 @@ final class process_images_test extends \advanced_testcase {
         $this->assertLessThanOrEqual(1080, $info[1]);
     }
 
+    /**
+     * Build a PNG with an alpha channel: a striped opaque centre on a fully
+     * transparent background, stored uncompressed so that re-encoding shrinks it.
+     *
+     * @param int $width
+     * @param int $height
+     * @return string raw PNG bytes
+     */
+    private function make_transparent_png(int $width, int $height): string {
+        $image = imagecreatetruecolor($width, $height);
+        imagealphablending($image, false);
+        imagesavealpha($image, true);
+        imagefill($image, 0, 0, imagecolorallocatealpha($image, 0, 0, 0, 127));
+        for ($y = (int) ($height / 4); $y < (int) ($height * 3 / 4); $y++) {
+            $colour = imagecolorallocatealpha($image, 200, $y % 256, 40, 0);
+            imageline($image, (int) ($width / 4), $y, (int) ($width * 3 / 4), $y, $colour);
+        }
+        ob_start();
+        imagepng($image, null, 0);
+        $content = ob_get_clean();
+        imagedestroy($image);
+        return $content;
+    }
+
+    /**
+     * The colour and alpha of one pixel of encoded image content.
+     *
+     * @param string $content
+     * @param int $x
+     * @param int $y
+     * @return array{red: int, green: int, blue: int, alpha: int}
+     */
+    private function pixel(string $content, int $x, int $y): array {
+        $image = imagecreatefromstring($content);
+        $colour = imagecolorsforindex($image, imagecolorat($image, $x, $y));
+        imagedestroy($image);
+        return $colour;
+    }
+
+    public function test_optimize_with_gd_keeps_png_transparency(): void {
+        $task = new process_images();
+        $result = $this->call_protected(
+            $task,
+            'optimize_with_gd',
+            [$this->make_transparent_png(400, 300), 'png', 200, 150, 80]
+        );
+        $this->assertNotNull($result);
+        // 127 is fully transparent in GD; the bug made it 0, opaque black.
+        $this->assertSame(127, $this->pixel($result, 1, 1)['alpha']);
+        $this->assertSame(0, $this->pixel($result, 100, 75)['alpha']);
+    }
+
+    public function test_optimize_with_gd_flattens_a_jpeg_onto_white(): void {
+        $task = new process_images();
+        $result = $this->call_protected(
+            $task,
+            'optimize_with_gd',
+            [$this->make_transparent_png(400, 300), 'jpeg', 200, 150, 80]
+        );
+        $this->assertNotNull($result);
+        $corner = $this->pixel($result, 1, 1);
+        $this->assertGreaterThanOrEqual(245, min($corner['red'], $corner['green'], $corner['blue']));
+    }
+
+    public function test_transparent_png_is_not_converted_to_jpeg(): void {
+        $this->resetAfterTest();
+        set_config('targetformat', 'jpeg', 'tool_imageoptimizer');
+        set_config('maxwidth', 400, 'tool_imageoptimizer');
+        set_config('maxheight', 300, 'tool_imageoptimizer');
+        set_config('quality', 80, 'tool_imageoptimizer');
+        $fs = get_file_storage();
+        $file = $fs->create_file_from_string(
+            $this->file_record('logo.png', 'image/png'),
+            $this->make_transparent_png(800, 600)
+        );
+        $task = new class extends process_images {
+            /**
+             * Use GD to make this test independent of Imagick.
+             * @return bool
+             */
+            protected function imagick_available(): bool {
+                return false;
+            }
+        };
+
+        $this->call_protected($task, 'optimize_file', [$file]);
+
+        $after = $fs->get_file($file->get_contextid(), 'tool_imageoptimizer_test', 'test', 0, '/', 'logo.png');
+        $this->assertSame('image/png', $after->get_mimetype());
+        $this->assertSame(127, $this->pixel($after->get_content(), 1, 1)['alpha']);
+        $this->assertLessThan($file->get_filesize(), $after->get_filesize());
+    }
+
+    public function test_may_have_transparency_reads_the_headers(): void {
+        $transparentpng = $this->make_transparent_png(40, 30);
+        $this->assertTrue(process_images::may_have_transparency($transparentpng, IMAGETYPE_PNG));
+        $this->assertFalse(process_images::may_have_transparency($this->make_png(40, 30), IMAGETYPE_PNG));
+
+        // A palette PNG and a GIF with a transparent colour index.
+        $palette = imagecreate(40, 30);
+        $background = imagecolorallocate($palette, 255, 255, 255);
+        imagecolorallocate($palette, 200, 0, 0);
+        imagecolortransparent($palette, $background);
+        ob_start();
+        imagepng($palette);
+        $palettepng = ob_get_clean();
+        ob_start();
+        imagegif($palette);
+        $transparentgif = ob_get_clean();
+        imagecolortransparent($palette, -1);
+        ob_start();
+        imagegif($palette);
+        $opaquegif = ob_get_clean();
+        imagedestroy($palette);
+        $this->assertTrue(process_images::may_have_transparency($palettepng, IMAGETYPE_PNG));
+        $this->assertTrue(process_images::may_have_transparency($transparentgif, IMAGETYPE_GIF));
+        $this->assertFalse(process_images::may_have_transparency($opaquegif, IMAGETYPE_GIF));
+
+        $image = imagecreatefromstring($transparentpng);
+        imagesavealpha($image, true);
+        ob_start();
+        imagejpeg($image);
+        $jpeg = ob_get_clean();
+        $this->assertFalse(process_images::may_have_transparency($jpeg, IMAGETYPE_JPEG));
+        if (function_exists('imagewebp')) {
+            ob_start();
+            imagewebp($image, null, 80);
+            $this->assertTrue(process_images::may_have_transparency(ob_get_clean(), IMAGETYPE_WEBP));
+            $opaque = imagecreatefromstring($this->make_png(40, 30));
+            ob_start();
+            imagewebp($opaque, null, 80);
+            $this->assertFalse(process_images::may_have_transparency(ob_get_clean(), IMAGETYPE_WEBP));
+            imagedestroy($opaque);
+        }
+        imagedestroy($image);
+    }
+
     public function test_optimize_with_gd_returns_null_for_invalid_content(): void {
         $task = new process_images();
         $result = $this->call_protected($task, 'optimize_with_gd', ['not an image', 'jpeg', 1920, 1080, 80]);

@@ -602,6 +602,11 @@ class process_images extends \core\task\scheduled_task {
         $targetformat = get_config('tool_imageoptimizer', 'targetformat');
 
         $format = $this->resolve_target_format($file->get_mimetype(), $targetformat);
+        if ($format['format'] === 'jpeg' && self::may_have_transparency($content, $imageinfo[2])) {
+            // Never turn a transparent image into a JPEG, which cannot hold
+            // transparency: optimize it as PNG, as GIF is under "Keep original".
+            $format = ['format' => 'png', 'mimetype' => 'image/png'];
+        }
 
         if (
             $onlyifchanged && $imageinfo[0] <= $maxwidth && $imageinfo[1] <= $maxheight
@@ -775,6 +780,59 @@ class process_images extends \core\task\scheduled_task {
     }
 
     /**
+     * Whether the image may have transparent pixels, read from its header.
+     *
+     * Checked on the raw bytes so that it works the same with or without
+     * Imagick. Deliberately conservative: a false positive (an opaque image
+     * with an alpha channel) only means the image is kept as PNG instead of
+     * being converted to JPEG.
+     *
+     * @param string $content image bytes
+     * @param int $imagetype IMAGETYPE_* constant from getimagesizefromstring()
+     * @return bool
+     */
+    public static function may_have_transparency(string $content, int $imagetype): bool {
+        switch ($imagetype) {
+            case IMAGETYPE_PNG:
+                // Colour type 4 (grey with alpha) or 6 (RGBA) in IHDR, or a tRNS
+                // chunk (a transparent colour) before the image data.
+                $colourtype = isset($content[25]) ? ord($content[25]) : 0;
+                if ($colourtype === 4 || $colourtype === 6) {
+                    return true;
+                }
+                $trns = strpos($content, 'tRNS');
+                $idat = strpos($content, 'IDAT');
+                return $trns !== false && ($idat === false || $trns < $idat);
+            case IMAGETYPE_GIF:
+                // A Graphic Control Extension with its transparency flag set.
+                $offset = 0;
+                while (($pos = strpos($content, "\x21\xF9\x04", $offset)) !== false) {
+                    if (isset($content[$pos + 3]) && (ord($content[$pos + 3]) & 1)) {
+                        return true;
+                    }
+                    $offset = $pos + 3;
+                }
+                return false;
+            case IMAGETYPE_WEBP:
+                // VP8X: the alpha flag. VP8L: the alpha_is_used bit of its header.
+                $chunk = substr($content, 12, 4);
+                if ($chunk === 'VP8X') {
+                    return isset($content[20]) && (ord($content[20]) & 0x10) !== 0;
+                }
+                if ($chunk === 'VP8L') {
+                    return isset($content[24]) && ((ord($content[24]) >> 4) & 1) === 1;
+                }
+                return false;
+            case IMAGETYPE_AVIF:
+                // An alpha plane is an auxiliary image declared in the meta box.
+                $head = substr($content, 0, 65536);
+                return strpos($head, 'auxiliary:alpha') !== false || strpos($head, 'auxid:1') !== false;
+            default:
+                return false;
+        }
+    }
+
+    /**
      * Whether the image bytes hold more than one frame.
      *
      * Checked on the raw bytes so that it works the same with or without
@@ -931,6 +989,12 @@ class process_images extends \core\task\scheduled_task {
             $im->setFormat($format);
             $im->setImageFormat($format);
             if ($format === 'jpeg') {
+                // A JPEG cannot hold transparency: flatten onto white, not onto
+                // the colour under the transparent pixels (often black).
+                $im->setImageBackgroundColor('white');
+                if (defined('\Imagick::ALPHACHANNEL_REMOVE')) {
+                    $im->setImageAlphaChannel(\Imagick::ALPHACHANNEL_REMOVE);
+                }
                 $im->setInterlaceScheme(\Imagick::INTERLACE_PLANE);
             }
 
@@ -1211,6 +1275,22 @@ class process_images extends \core\task\scheduled_task {
                 imagedestroy($image);
                 $image = $resized;
             }
+        }
+
+        if ($format === 'jpeg') {
+            // A JPEG cannot hold transparency, and GD writes the colour under a
+            // transparent pixel, which is black: paint those pixels white instead.
+            $flat = imagecreatetruecolor(imagesx($image), imagesy($image));
+            imagefill($flat, 0, 0, imagecolorallocate($flat, 255, 255, 255));
+            imagealphablending($flat, true);
+            imagecopy($flat, $image, 0, 0, 0, 0, imagesx($image), imagesy($image));
+            imagedestroy($image);
+            $image = $flat;
+        } else {
+            // Keep the alpha channel: without this, GD writes a PNG with every
+            // transparent pixel opaque (black).
+            imagealphablending($image, false);
+            imagesavealpha($image, true);
         }
 
         ob_start();

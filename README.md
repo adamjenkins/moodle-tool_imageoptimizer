@@ -29,7 +29,9 @@ exceeding those dimensions at or below the minimum file size are not processed.
 The original is only replaced when the resulting file is smaller.
 
 With "Keep original", non-animated GIF images are converted to PNG to preserve
-transparency. Animated images are not optimized.
+transparency. Animated images are not optimized. Transparency is kept in PNG,
+WebP and AVIF output. A JPEG cannot be transparent, so with the JPEG target an
+image that may have transparent pixels is optimized as PNG instead.
 
 Changing the target format does not automatically revisit images. To
 re-evaluate previously examined images, save the settings and use **Re-run
