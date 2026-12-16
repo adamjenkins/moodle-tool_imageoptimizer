@@ -1,5 +1,19 @@
 # Changes
 
+## v1.6.1
+
+- **Fixed: transparent images turned black.** When images were processed with GD (the fallback
+  used when the PHP Imagick extension is missing), the transparent parts of PNG images became
+  opaque black, with the default "Keep original" target and with the JPEG target. Transparency
+  is now kept in PNG, WebP and AVIF output, and with the JPEG target an image that may be
+  transparent is optimized as PNG instead (a JPEG cannot be transparent). Any JPEG written is
+  flattened onto white, with GD or Imagick.
+- **Check your site if it ran without Imagick.** Before 1.5.0, GD was used automatically on
+  servers without Imagick; since 1.5.0, only when "Accept metadata loss when using GD" is ticked.
+  On such sites, transparent PNG images (logos, diagrams, cut-out photos) optimized earlier may
+  show a black background. The originals are not kept, so restore those images from a backup or
+  upload them again. The optimization report lists every file that was changed.
+
 ## v1.6.0
 
 - **Re-run image optimization**, on the report and settings pages: after a settings change,

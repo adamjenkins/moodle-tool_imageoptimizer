@@ -2,6 +2,26 @@
 
 All notable changes to `tool_imageoptimizer` are documented here.
 
+## [1.6.1] - 2026-12-16
+
+### Fixed
+
+- GD wrote PNG output without its alpha channel (`imagesavealpha()` was never set), so the
+  transparent pixels of a PNG became opaque black, with the default "Keep original" target as well
+  as with JPEG. The result was usually smaller, so it was kept and the original was lost. PNG, WebP
+  and AVIF output now keep the alpha channel.
+- With the JPEG target, an image that may have transparent pixels (PNG with an alpha channel or a
+  tRNS chunk, GIF with a transparent colour, WebP or AVIF with alpha, read from the header) is
+  optimized as PNG instead.
+- A JPEG written by GD or Imagick is flattened onto white instead of the colour under transparent
+  pixels (black). The Imagick path is not tested here or in CI (no Imagick).
+
+### Upgrade note
+
+- Sites that optimized with GD (any site without Imagick before 1.5.0; since 1.5.0, only with
+  "Accept metadata loss when using GD") may have transparent PNGs with a black background. The
+  originals are not kept: restore them from a backup or upload them again.
+
 ## [1.6.0] - 2026-12-16
 
 ### Added
