@@ -1569,6 +1569,9 @@ final class process_images_test extends \advanced_testcase {
         set_config('quality', 80, 'tool_imageoptimizer');
         set_config('targetformat', 'keep', 'tool_imageoptimizer');
         unset_config('sourceformats', 'tool_imageoptimizer');
+        // Metadata is not what this test is about: without consent the metadata
+        // check would refuse the multi-page file before its pages are counted.
+        set_config('allowtiffmetadataloss', 1, 'tool_imageoptimizer');
 
         $image = new \Imagick();
         $image->newImage(600, 400, new \ImagickPixel('transparent'), 'tiff');
@@ -1782,6 +1785,193 @@ final class process_images_test extends \advanced_testcase {
             $content, 'png', 1000, 1000, 80, 'tiff',
         ]);
         $this->assertNull($output);
+    }
+
+    /**
+     * Build an uncompressed TIFF and add ASCII tags to its first directory.
+     *
+     * @param array $tags tag number => text
+     * @param int $dpi resolution written by Imagick (XResolution, YResolution, ResolutionUnit)
+     * @return string TIFF bytes
+     */
+    private function make_tiff_with_tags(array $tags, int $dpi = 300): string {
+        $image = new \Imagick();
+        $image->newImage(600, 400, new \ImagickPixel('red'), 'tiff');
+        $image->setImageCompression(\Imagick::COMPRESSION_NO);
+        $image->setImageUnits(\Imagick::RESOLUTION_PIXELSPERINCH);
+        $image->setImageResolution($dpi, $dpi);
+        $content = $image->getImageBlob();
+        $image->destroy();
+        $short = substr($content, 0, 2) === 'II' ? 'v' : 'n';
+        $long = $short === 'v' ? 'V' : 'N';
+        $oldoffset = unpack($long, substr($content, 4, 4))[1];
+        $count = unpack($short, substr($content, $oldoffset, 2))[1];
+        $entries = [];
+        for ($i = 0; $i < $count; $i++) {
+            $entry = substr($content, $oldoffset + 2 + $i * 12, 12);
+            if (!isset($tags[unpack($short, substr($entry, 0, 2))[1]])) {
+                $entries[] = $entry;
+            }
+        }
+        if (strlen($content) % 2) {
+            $content .= "\0";
+        }
+        $offset = strlen($content);
+        $valueoffset = $offset + 2 + (count($entries) + count($tags)) * 12 + 4;
+        $values = '';
+        foreach ($tags as $tag => $text) {
+            $text .= "\0";
+            if (strlen($text) % 2) {
+                $text .= "\0";
+            }
+            $entries[] = pack($short, $tag) . pack($short, 2) . pack($long, strlen($text)) .
+                pack($long, $valueoffset + strlen($values));
+            $values .= $text;
+        }
+        usort($entries, static fn($a, $b) => unpack($short, substr($a, 0, 2))[1] <=> unpack($short, substr($b, 0, 2))[1]);
+        return substr_replace($content, pack($long, $offset), 4, 4) .
+            pack($short, count($entries)) . implode('', $entries) . pack($long, 0) . $values;
+    }
+
+    public function test_tiff_technical_tags_do_not_block_conversion(): void {
+        if (!class_exists('Imagick') || !\Imagick::queryFormats('TIFF') || !\Imagick::queryFormats('WEBP')) {
+            $this->markTestSkipped('Imagick with TIFF and WebP support is required.');
+        }
+        set_config('sourceformats', 'tiff', 'tool_imageoptimizer');
+        set_config('targetformat', 'webp', 'tool_imageoptimizer');
+        unset_config('allowtiffmetadataloss', 'tool_imageoptimizer');
+        set_config('maxwidth', 200, 'tool_imageoptimizer');
+        set_config('maxheight', 200, 'tool_imageoptimizer');
+        set_config('quality', 80, 'tool_imageoptimizer');
+
+        // A plain scan: resolution and the scanner's Software tag describe the file, not the picture.
+        $scan = $this->make_tiff_with_tags([305 => 'Scanner 1.0']);
+        $this->assertSame([], $this->call_protected(new process_images(), 'tiff_metadata', [$scan, false]));
+        // A white point other than sRGB's (here D50's x) is colour information and still counts.
+        $short = substr($scan, 0, 2) === 'II' ? 'v' : 'n';
+        $long = $short === 'v' ? 'V' : 'N';
+        $ifd = unpack($long, substr($scan, 4, 4))[1];
+        $d50 = null;
+        for ($i = 0; $i < unpack($short, substr($scan, $ifd, 2))[1]; $i++) {
+            $entry = $ifd + 2 + $i * 12;
+            if (unpack($short, substr($scan, $entry, 2))[1] === 318) {
+                $values = unpack($long, substr($scan, $entry + 8, 4))[1];
+                $d50 = substr_replace($scan, pack($long, 3457) . pack($long, 10000), $values, 8);
+            }
+        }
+        $this->assertNotNull($d50, 'ImageMagick wrote a white point');
+        $this->assertArrayHasKey(318, $this->call_protected(new process_images(), 'tiff_metadata', [$d50, false]));
+        $fs = get_file_storage();
+        $file = $fs->create_file_from_string($this->file_record('scan.tif', 'image/tiff'), $scan);
+        $this->call_protected(new process_images(), 'optimize_file', [$file]);
+        $this->assertSame('image/webp', $fs->get_file_by_hash($file->get_pathnamehash())->get_mimetype());
+
+        // Real metadata, such as the artist, still needs the administrator's consent.
+        $signed = $this->make_tiff_with_tags([305 => 'Scanner 1.0', 315 => 'Example artist']);
+        $other = $fs->create_file_from_string($this->file_record('signed.tif', 'image/tiff'), $signed);
+        $this->expectOutputRegex('/metadata could not be verified/');
+        $this->call_protected(new process_images(), 'optimize_file', [$other]);
+        $this->assertSame($other->get_contenthash(), $fs->get_file_by_hash($other->get_pathnamehash())->get_contenthash());
+    }
+
+    public function test_tiff_metadata_is_checked_before_decoding(): void {
+        if (!class_exists('Imagick') || !\Imagick::queryFormats('TIFF') || !\Imagick::queryFormats('WEBP')) {
+            $this->markTestSkipped('Imagick with TIFF and WebP support is required.');
+        }
+        set_config('sourceformats', 'tiff', 'tool_imageoptimizer');
+        set_config('targetformat', 'webp', 'tool_imageoptimizer');
+        unset_config('allowtiffmetadataloss', 'tool_imageoptimizer');
+        $task = new class extends process_images {
+            /** @var int how often the image was decoded */
+            public $decoded = 0;
+
+            /**
+             * Count the decodes.
+             *
+             * @param string $content
+             * @param string $format
+             * @param int $maxwidth
+             * @param int $maxheight
+             * @param int $quality
+             * @param string|null $inputformat
+             * @return string|null
+             */
+            protected function optimize_with_imagick(
+                string $content,
+                string $format,
+                int $maxwidth,
+                int $maxheight,
+                int $quality,
+                ?string $inputformat = null
+            ): ?string {
+                $this->decoded++;
+                return parent::optimize_with_imagick($content, $format, $maxwidth, $maxheight, $quality, $inputformat);
+            }
+        };
+        $fs = get_file_storage();
+        $file = $fs->create_file_from_string(
+            $this->file_record('signed.tif', 'image/tiff'),
+            $this->make_tiff_with_tags([315 => 'Example artist'])
+        );
+        $this->expectOutputRegex('/metadata could not be verified/');
+        $this->call_protected($task, 'optimize_file', [$file]);
+        $this->assertSame(0, $task->decoded);
+        $this->assertSame($file->get_contenthash(), $fs->get_file_by_hash($file->get_pathnamehash())->get_contenthash());
+    }
+
+    public function test_run_summary_counts_files_reduced_again_in_reoptimization(): void {
+        global $DB;
+
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        set_config('minsizekb', 0, 'tool_imageoptimizer');
+        set_config('maxwidth', 400, 'tool_imageoptimizer');
+        set_config('maxheight', 400, 'tool_imageoptimizer');
+        set_config('quality', 80, 'tool_imageoptimizer');
+        set_config('targetformat', 'keep', 'tool_imageoptimizer');
+        $fs = get_file_storage();
+        $file = $fs->create_file_from_string($this->file_record('photo.png', 'image/png'), $this->make_png(800, 600));
+        $task = new process_images();
+        $this->execute_quietly($task);
+        $first = $fs->get_file_by_hash($file->get_pathnamehash())->get_filesize();
+        $before = $DB->get_records_menu('tool_imageoptimizer_files', null, '', 'pathnamehash, optimizedsize');
+        $this->assertGreaterThan(0, (int) $DB->get_field('tool_imageoptimizer_files', 'savedbytes', [
+            'pathnamehash' => $file->get_pathnamehash(),
+        ]));
+
+        // Smaller limits, then a pass over the files already reduced once.
+        set_config('maxwidth', 200, 'tool_imageoptimizer');
+        set_config('maxheight', 200, 'tool_imageoptimizer');
+        $this->assertSame('started', process_images::start_reoptimization());
+        ob_start();
+        $task->execute();
+        $output = ob_get_clean();
+        $this->assertLessThan($first, $fs->get_file_by_hash($file->get_pathnamehash())->get_filesize());
+        $reduced = 0;
+        foreach ($DB->get_records_menu('tool_imageoptimizer_files', null, '', 'pathnamehash, optimizedsize') as $hash => $size) {
+            $reduced += (int) (isset($before[$hash]) && (int) $size < (int) $before[$hash]);
+        }
+        $this->assertGreaterThanOrEqual(1, $reduced);
+        $this->assertStringContainsString(
+            'file(s) in reoptimization; ' . $reduced . ' file(s) reduced',
+            $output
+        );
+    }
+
+    public function test_optimize_with_imagick_keeps_transparency_and_flattens_jpeg_onto_white(): void {
+        if (!class_exists('Imagick')) {
+            $this->markTestSkipped('Imagick is required.');
+        }
+        $task = new process_images();
+        $source = $this->make_transparent_png(400, 300);
+        $png = $this->call_protected($task, 'optimize_with_imagick', [$source, 'png', 200, 150, 80, 'png']);
+        $this->assertNotNull($png);
+        $this->assertSame(127, $this->pixel($png, 0, 0)['alpha']);
+        $this->assertSame(0, $this->pixel($png, 100, 75)['alpha']);
+
+        $jpeg = $this->call_protected($task, 'optimize_with_imagick', [$source, 'jpeg', 200, 150, 80, 'png']);
+        $this->assertNotNull($jpeg);
+        $corner = $this->pixel($jpeg, 0, 0);
+        $this->assertGreaterThanOrEqual(245, min($corner['red'], $corner['green'], $corner['blue']));
     }
 
     public function test_execute_leaves_aliases_and_their_targets_intact(): void {

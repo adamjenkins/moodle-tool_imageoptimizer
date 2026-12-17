@@ -55,8 +55,21 @@ format is requested, to avoid a second rotation from the preserved metadata.
 
 Imagick can drop native TIFF metadata, even when it preserves image profiles.
 By default, TIFF files are replaced only when their metadata can be verified as
-preserved. This check is conservative: it also leaves files untouched when
-their metadata cannot be compared, including some conversions to other formats.
+preserved:
+
+- Technical tags do not count: the resolution, the page number and position,
+  the software that wrote the file, the palette and halftone tables, and a
+  white point and primaries that are exactly sRGB's (ImageMagick writes these
+  on every RGB TIFF). A plain scan carrying only these is converted to another
+  format freely.
+- A description, page name, camera make and model, artist,
+  copyright, date, host computer, colour information, XMP, IPTC or ICC
+  profile is metadata. A TIFF carrying any of it is optimized only when it
+  stays TIFF ("Keep original") and every such tag survives unchanged.
+- Anything else, such as an EXIF or GPS directory or an unknown tag, cannot be
+  compared, so the file is left untouched.
+
+This is decided from the original's header before the image is decoded.
 Administrators may explicitly accept possible TIFF metadata loss in the
 settings. After granting consent, use **Re-run image optimization** to
 reconsider TIFF files already examined.
@@ -311,6 +324,10 @@ file no longer exists. See `classes/privacy/provider.php`.
   memory proportional to declared pixel dimensions rather than file size on
   disk, so without this check a small, maliciously crafted file could
   trigger a decompression-bomb-style memory exhaustion on the cron process.
+- TIFF is off by default. Enabling it lets ImageMagick's TIFF decoder read files that any user
+  can upload, a complex format with a long history of decoder vulnerabilities, so keep
+  ImageMagick up to date on a site that enables it. The same pixel, frame and resource limits
+  apply before and while decoding.
 - Only the enabled JPEG, PNG, GIF, WebP, AVIF and TIFF decoders are reached: the file's
   sniffed type must be on that allowlist, and with Imagick the decoder is
   pinned to that type before reading, so ImageMagick never picks a coder

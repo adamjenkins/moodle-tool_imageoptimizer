@@ -47,6 +47,9 @@ class process_images extends \core\task\scheduled_task {
     /** @var int[] files this run examined: new files, files of a reoptimization pass */
     protected $examined = [0, 0];
 
+    /** @var int files this run replaced with a smaller version */
+    protected $reduced = 0;
+
     /** @var bool whether an existing tracking row was updated */
     protected $updated = false;
 
@@ -67,6 +70,12 @@ class process_images extends \core\task\scheduled_task {
         'webp' => ['mimetype' => 'image/webp', 'types' => [IMAGETYPE_WEBP]],
         'avif' => ['mimetype' => 'image/avif', 'types' => [IMAGETYPE_AVIF]],
         'tiff' => ['mimetype' => 'image/tiff', 'types' => [IMAGETYPE_TIFF_II, IMAGETYPE_TIFF_MM]],
+    ];
+
+    /** TIFF WhitePoint (318) and PrimaryChromaticities (319) of sRGB, as x, y pairs. */
+    const SRGB_CHROMATICITIES = [
+        318 => [0.3127, 0.329],
+        319 => [0.64, 0.33, 0.3, 0.6, 0.15, 0.06],
     ];
 
     /** Existing source formats remain enabled on new and upgraded sites. */
@@ -140,6 +149,7 @@ class process_images extends \core\task\scheduled_task {
         self::purge_orphaned_records();
         $this->added = [0, 0, 0];
         $this->examined = [0, 0];
+        $this->reduced = 0;
         $this->updated = false;
         try {
             $this->process_batch();
@@ -150,7 +160,7 @@ class process_images extends \core\task\scheduled_task {
                     '%d file(s) reduced in size, %s saved.',
                     $this->examined[0],
                     $this->examined[1],
-                    max(0, $this->added[1]),
+                    $this->reduced,
                     display_size(max(0, $this->added[2]))
                 ));
             }
@@ -697,6 +707,18 @@ class process_images extends \core\task\scheduled_task {
             return 0;
         }
 
+        $checktiffmetadata = $istiff && !get_config('tool_imageoptimizer', 'allowtiffmetadataloss');
+        $keeptiff = $format['format'] === 'tiff';
+        $metadata = $checktiffmetadata ? self::tiff_metadata($content, $keeptiff) : [];
+        if ($metadata === null || (!$keeptiff && $metadata)) {
+            // Unverifiable, or metadata that another format would not carry:
+            // decide before decoding the image at all.
+            mtrace('tool_imageoptimizer: TIFF file id ' . $file->get_id() .
+                ' was left unchanged because its metadata could not be verified.');
+            $this->record_processed($file, $originalsize, $originalsize, null, $tracking);
+            return 0;
+        }
+
         if (
             $this->imagick_available() &&
             ($format['format'] !== 'avif' || static::imagick_can_write_avif() ||
@@ -725,11 +747,9 @@ class process_images extends \core\task\scheduled_task {
             return 0;
         }
 
-        if ($istiff && !get_config('tool_imageoptimizer', 'allowtiffmetadataloss')) {
-            $keeptiff = $format['format'] === 'tiff';
-            $metadata = self::tiff_metadata($content, $keeptiff);
-            $newmetadata = $keeptiff ? self::tiff_metadata($newcontent, true) : [];
-            if ($metadata === null || $newmetadata === null || array_diff_assoc($metadata, $newmetadata)) {
+        if ($checktiffmetadata && $keeptiff) {
+            $newmetadata = self::tiff_metadata($newcontent, true);
+            if ($newmetadata === null || array_diff_assoc($metadata, $newmetadata)) {
                 mtrace('tool_imageoptimizer: TIFF file id ' . $file->get_id() .
                     ' was left unchanged because its metadata could not be verified.');
                 $this->record_processed($file, $originalsize, $originalsize, null, $tracking);
@@ -790,6 +810,7 @@ class process_images extends \core\task\scheduled_task {
         }
 
         $this->record_processed($newfile, $originalsize, strlen($newcontent), $file->get_userid(), $tracking);
+        $this->reduced++;
         return $originalsize - strlen($newcontent);
     }
 
@@ -929,6 +950,12 @@ class process_images extends \core\task\scheduled_task {
      * Read comparable native TIFF metadata. Unknown tags, nested directories
      * and oversized values are rejected rather than assuming they are safe.
      *
+     * Technical tags are not metadata here: they describe the file, not the
+     * picture. Resolution (282, 283, 296) is written again by the encoder, and
+     * page number and position (297, 286, 287), the software that wrote the
+     * file (305) and the palette and halftone tables (320, 321) belong to the
+     * TIFF encoding itself.
+     *
      * @param string $content TIFF bytes
      * @param bool $includeorientation compare orientation when retaining TIFF
      * @return array|null tag => type, count and value hash; null if unverifiable
@@ -956,9 +983,10 @@ class process_images extends \core\task\scheduled_task {
         }
         $structural = [
             256, 257, 258, 259, 262, 266, 273, 277, 278, 279, 284, 317, 322, 323, 324, 325, 338, 339,
+            282, 283, 286, 287, 296, 297, 305, 320, 321,
         ];
         $metadata = [
-            270, 271, 272, 282, 283, 285, 286, 287, 296, 297, 301, 305, 306, 315, 316, 318, 319, 320, 321,
+            270, 271, 272, 285, 301, 306, 315, 316, 318, 319,
             332, 333, 334, 336, 700, 33432, 33723, 34377, 34675,
         ];
         if ($includeorientation) {
@@ -979,12 +1007,6 @@ class process_images extends \core\task\scheduled_task {
             }
             $type = unpack($short, substr($content, $entry + 2, 2))[1];
             $values = unpack($long, substr($content, $entry + 4, 4))[1];
-            if (
-                $tag === 297 && $type === 3 && $values === 2
-                && substr($content, $entry + 8, 4) === pack($short, 0) . pack($short, 1)
-            ) {
-                continue;
-            }
             if (!isset($typesizes[$type]) || $values > intdiv(1024 * 1024, $typesizes[$type])) {
                 return null;
             }
@@ -992,6 +1014,19 @@ class process_images extends \core\task\scheduled_task {
             $valueoffset = $size <= 4 ? $entry + 8 : unpack($long, substr($content, $entry + 8, 4))[1];
             if ($valueoffset > $length - $size) {
                 return null;
+            }
+            if (isset(self::SRGB_CHROMATICITIES[$tag]) && $type === 5) {
+                // The white point and primaries of sRGB, which ImageMagick writes
+                // on every RGB TIFF, say only what any converted image assumes.
+                $expected = self::SRGB_CHROMATICITIES[$tag];
+                $issrgb = $values === count($expected);
+                for ($v = 0; $issrgb && $v < $values; $v++) {
+                    $pair = unpack($long . '2', substr($content, $valueoffset + 8 * $v, 8));
+                    $issrgb = $pair[2] > 0 && abs($pair[1] / $pair[2] - $expected[$v]) < 0.001;
+                }
+                if ($issrgb) {
+                    continue;
+                }
             }
             $result[$tag] = $type . ':' . $values . ':' . hash('sha256', substr($content, $valueoffset, $size));
         }

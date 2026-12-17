@@ -45,6 +45,11 @@ jobs:
           - php: '8.2'
             moodle-branch: 'MOODLE_502_STABLE'
         include:
+          # The runners' PHP has Imagick, so every other job tests the Imagick path (TIFF needs it).
+          # These two jobs (PHP 8.4, Moodle 5.2, both databases) disable it to test the GD fallback.
+          - php: '8.4'
+            moodle-branch: 'MOODLE_502_STABLE'
+            extensions: ':imagick'
           # MOODLE_503_STABLE (Moodle 5.3): PHP 8.3-8.4, MariaDB 11.4+, PostgreSQL 17+,
           # per its environment.xml 5.3 block. Blocking like the other branches;
           # "MOODLE_503_STABLE" is not an original moodle-branch value, so each entry is a new job.
