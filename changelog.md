@@ -2,6 +2,29 @@
 
 All notable changes to `tool_imageoptimizer` are documented here.
 
+## [Unreleased]
+
+### Added
+
+- A **Source formats** setting (checkbox list) chooses the formats the scheduled task processes.
+  JPEG, PNG, GIF, WebP and AVIF stay enabled by default, so existing sites keep their behaviour.
+- Optional TIFF support, unchecked by default. It needs Imagick with TIFF support; "Keep original"
+  keeps TIFF as TIFF, and TIFF to AVIF needs Imagick with AVIF support (no GD fallback). Multi-page
+  TIFFs are never processed. A TIFF is processed only when its native metadata can be verified as
+  preserved; the **Allow TIFF metadata loss** setting lifts this safeguard, after which "Re-run
+  image optimization" reconsiders the skipped files.
+- The report shows the number of files each scheduled task run processes (200), so a large backlog
+  is understood to take several runs.
+- The report metrics include the average saving per optimized file, in bytes and as a percentage
+  of the original size. The percentage is refreshed when the cached totals are recounted.
+- The scheduled task log summarizes each run: new files and reoptimization files processed, files
+  reduced in size and space saved.
+
+### Fixed
+
+- The unit test for GIF transparency built its opaque GIF in a way that some GD builds flag as
+  transparent, so it failed there; the GIF is now built without any transparent colour.
+
 ## [1.6.1] - 2026-12-16
 
 ### Fixed
