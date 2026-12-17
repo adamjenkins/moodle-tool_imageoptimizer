@@ -44,6 +44,9 @@ class process_images extends \core\task\scheduled_task {
     /** @var int[] what this run added to the tracking table: rows, rows with a saving, bytes saved */
     protected $added = [0, 0, 0];
 
+    /** @var int[] files this run examined: new files, files of a reoptimization pass */
+    protected $examined = [0, 0];
+
     /** @var bool whether an existing tracking row was updated */
     protected $updated = false;
 
@@ -136,10 +139,21 @@ class process_images extends \core\task\scheduled_task {
         // purpose, so it is removed within a few runs (one window per run).
         self::purge_orphaned_records();
         $this->added = [0, 0, 0];
+        $this->examined = [0, 0];
         $this->updated = false;
         try {
             $this->process_batch();
         } finally {
+            if ($this->examined[0] || $this->examined[1]) {
+                mtrace(sprintf(
+                    'tool_imageoptimizer: processed %d new file(s) and %d file(s) in reoptimization; ' .
+                    '%d file(s) reduced in size, %s saved.',
+                    $this->examined[0],
+                    $this->examined[1],
+                    max(0, $this->added[1]),
+                    display_size(max(0, $this->added[2]))
+                ));
+            }
             // The report reads cached totals: adjust them here, in cron, by what this
             // run added, so neither a page view nor this run recounts the table.
             if ($this->updated || $this->added[0] || $this->added[1] || $this->added[2]) {
@@ -237,6 +251,7 @@ class process_images extends \core\task\scheduled_task {
                 continue;
             }
             try {
+                $this->examined[0]++;
                 $this->optimize_file($file);
             } catch (\Throwable $e) {
                 // One file failing (for example an optimized write that failed
@@ -436,6 +451,7 @@ class process_images extends \core\task\scheduled_task {
                             $onlyifchanged = !$state->all && (int) $row->savedbytes > 0
                                 && (int) $row->optimizedsize === (int) $file->get_filesize();
                             try {
+                                $this->examined[1]++;
                                 $savedbytes = $this->optimize_file($file, $row, $onlyifchanged);
                                 if ($savedbytes > 0) {
                                     $state->files++;

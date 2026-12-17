@@ -99,6 +99,14 @@ class report_table {
             [get_string('report:filestracked', 'tool_imageoptimizer'), (int) $summary->filestracked],
             [get_string('report:filesoptimized', 'tool_imageoptimizer'), (int) $summary->filesoptimized],
             [get_string('report:savedspace', 'tool_imageoptimizer'), display_size((int) $summary->savedbytes)],
+            [
+                get_string('report:averagesaving', 'tool_imageoptimizer'),
+                display_size((int) $summary->averagebytes),
+            ],
+            [
+                get_string('report:averagepercent', 'tool_imageoptimizer'),
+                format_float((float) $summary->averagepercent, 1) . ' %',
+            ],
         ];
         return \html_writer::table($table);
     }

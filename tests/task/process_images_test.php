@@ -42,6 +42,20 @@ final class process_images_test extends \advanced_testcase {
     }
 
     /**
+     * Run the task, discarding its progress summary.
+     *
+     * @param \tool_imageoptimizer\task\process_images $task
+     */
+    private function execute_quietly(\tool_imageoptimizer\task\process_images $task): void {
+        ob_start();
+        try {
+            $task->execute();
+        } finally {
+            ob_end_clean();
+        }
+    }
+
+    /**
      * Build a solid-colour PNG of the given dimensions, large enough that
      * GD/Imagick re-encoding will reliably shrink it.
      *
@@ -290,11 +304,14 @@ final class process_images_test extends \advanced_testcase {
         ob_start();
         imagegif($palette);
         $transparentgif = ob_get_clean();
-        imagecolortransparent($palette, -1);
-        ob_start();
-        imagegif($palette);
-        $opaquegif = ob_get_clean();
         imagedestroy($palette);
+        // Never marked transparent: clearing the index afterwards leaves a flagged extension in some GD builds.
+        $opaquepalette = imagecreate(40, 30);
+        imagecolorallocate($opaquepalette, 255, 255, 255);
+        ob_start();
+        imagegif($opaquepalette);
+        $opaquegif = ob_get_clean();
+        imagedestroy($opaquepalette);
         $this->assertTrue(process_images::may_have_transparency($palettepng, IMAGETYPE_PNG));
         $this->assertTrue(process_images::may_have_transparency($transparentgif, IMAGETYPE_GIF));
         $this->assertFalse(process_images::may_have_transparency($opaquegif, IMAGETYPE_GIF));
@@ -1024,7 +1041,7 @@ final class process_images_test extends \advanced_testcase {
         $fs->create_file_from_string($filerecord, $content);
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
 
         // The file itself must be left completely untouched...
         $unchanged = $fs->get_file($context->id, 'tool_imageoptimizer_test', 'test', 0, '/', 'bomb.png');
@@ -1043,7 +1060,7 @@ final class process_images_test extends \advanced_testcase {
         // may hold other eligible images, so assert the total is stable across
         // runs rather than an absolute count.)
         $countafterfirst = $DB->count_records('tool_imageoptimizer_files');
-        $task->execute();
+        $this->execute_quietly($task);
         $this->assertSame($countafterfirst, $DB->count_records('tool_imageoptimizer_files'));
     }
 
@@ -1074,7 +1091,7 @@ final class process_images_test extends \advanced_testcase {
         $originalsize = (int) $original->get_filesize();
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
 
         // The original must be left untouched (still a PNG of the same size)...
         $unchanged = $fs->get_file($context->id, 'tool_imageoptimizer_test', 'test', 0, '/', 'solid.png');
@@ -1091,7 +1108,7 @@ final class process_images_test extends \advanced_testcase {
         // A second run must not reprocess it: assert the total is stable across
         // runs (the base PHPUnit dataset may hold other eligible images).
         $countafterfirst = $DB->count_records('tool_imageoptimizer_files');
-        $task->execute();
+        $this->execute_quietly($task);
         $this->assertSame($countafterfirst, $DB->count_records('tool_imageoptimizer_files'));
     }
 
@@ -1145,7 +1162,7 @@ final class process_images_test extends \advanced_testcase {
         $originalsize = $original->get_filesize();
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
 
         // The filename must never change: embedded "@@PLUGINFILE@@/photo.png"
         // references in rich text content rely on the literal filename
@@ -1189,7 +1206,7 @@ final class process_images_test extends \advanced_testcase {
         $created = $fs->create_file_from_string($filerecord, $this->make_png(2000, 1500));
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
         // The file (filename, and therefore pathnamehash, is preserved) has a
         // tracking row after the first run.
         $this->assertTrue(
@@ -1201,7 +1218,7 @@ final class process_images_test extends \advanced_testcase {
         // rather than an absolute value keeps the test robust to other eligible
         // images present in the base PHPUnit dataset.)
         $countafterfirst = $DB->count_records('tool_imageoptimizer_files');
-        $task->execute();
+        $this->execute_quietly($task);
         $this->assertSame($countafterfirst, $DB->count_records('tool_imageoptimizer_files'));
     }
 
@@ -1236,7 +1253,7 @@ final class process_images_test extends \advanced_testcase {
         $originalsize = (int) $original->get_filesize();
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
 
         $optimized = $fs->get_file($context->id, 'tool_imageoptimizer_test', 'test', 0, '/', 'photo.png');
         $this->assertNotFalse($optimized);
@@ -1280,7 +1297,7 @@ final class process_images_test extends \advanced_testcase {
         ], $this->make_solid_png(60, 60));
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
 
         $tracking = $DB->get_record('tool_imageoptimizer_files', ['pathnamehash' => $original->get_pathnamehash()]);
         $this->assertNotFalse($tracking);
@@ -1403,7 +1420,7 @@ final class process_images_test extends \advanced_testcase {
         $contenthash = $original->get_contenthash();
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
 
         // Re-encoding would keep only one frame, so the animation must be left
         // exactly as uploaded...
@@ -1439,7 +1456,7 @@ final class process_images_test extends \advanced_testcase {
         $disguised = $fs->create_file_from_string($this->file_record('picture.png', 'image/png'), $bmp);
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
 
         $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $stored->get_pathnamehash()]));
         $after = $fs->get_file($stored->get_contextid(), 'tool_imageoptimizer_test', 'test', 0, '/', 'picture.bmp');
@@ -1506,19 +1523,19 @@ final class process_images_test extends \advanced_testcase {
         };
 
         set_config('sourceformats', '', 'tool_imageoptimizer');
-        $task->execute();
+        $this->execute_quietly($task);
         $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $png->get_pathnamehash()]));
         $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $jpeg->get_pathnamehash()]));
 
         set_config('sourceformats', 'png', 'tool_imageoptimizer');
-        $task->execute();
+        $this->execute_quietly($task);
         $pngafter = $fs->get_file_by_hash($png->get_pathnamehash());
         $this->assertLessThan($png->get_filesize(), $pngafter->get_filesize());
         $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $jpeg->get_pathnamehash()]));
 
         set_config('sourceformats', '', 'tool_imageoptimizer');
         $this->assertSame('started', process_images::start_reoptimization(true));
-        $task->execute();
+        $this->execute_quietly($task);
         $this->assertFalse(process_images::reoptimization_active());
         $this->assertSame($pngafter->get_contenthash(), $fs->get_file_by_hash($png->get_pathnamehash())->get_contenthash());
 
@@ -1526,13 +1543,13 @@ final class process_images_test extends \advanced_testcase {
         set_config('maxwidth', 50, 'tool_imageoptimizer');
         set_config('maxheight', 50, 'tool_imageoptimizer');
         $this->assertSame('started', process_images::start_reoptimization(true));
-        $task->execute();
+        $this->execute_quietly($task);
         $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $jpeg->get_pathnamehash()]));
         $this->assertSame($pngafter->get_contenthash(), $fs->get_file_by_hash($png->get_pathnamehash())->get_contenthash());
 
         set_config('sourceformats', 'png', 'tool_imageoptimizer');
         $this->assertSame('started', process_images::start_reoptimization(true));
-        $task->execute();
+        $this->execute_quietly($task);
         $this->assertNotSame($pngafter->get_contenthash(), $fs->get_file_by_hash($png->get_pathnamehash())->get_contenthash());
     }
 
@@ -1564,7 +1581,7 @@ final class process_images_test extends \advanced_testcase {
         $file = $fs->create_file_from_string($this->file_record('single.tiff', 'image/tiff'), $single);
         $multipage = $fs->create_file_from_string($this->file_record('multi.tiff', 'image/tiff'), $multi);
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
         $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $file->get_pathnamehash()]));
 
         set_config('sourceformats', 'tiff', 'tool_imageoptimizer');
@@ -1745,7 +1762,7 @@ final class process_images_test extends \advanced_testcase {
 
         set_config('allowtiffmetadataloss', 1, 'tool_imageoptimizer');
         $this->assertSame('started', process_images::start_reoptimization());
-        $task->execute();
+        $this->execute_quietly($task);
         $this->assertLessThan($file->get_filesize(), $fs->get_file_by_hash($file->get_pathnamehash())->get_filesize());
     }
 
@@ -1812,7 +1829,7 @@ final class process_images_test extends \advanced_testcase {
         $this->assertEquals(1, $fs->get_references_count_by_storedfile($target));
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
 
         // The target has an alias, so it is recorded but not replaced...
         $targetafter = $fs->get_file($usercontext->id, 'user', 'private', 0, '/', 'photo.png');
@@ -1863,7 +1880,7 @@ final class process_images_test extends \advanced_testcase {
         }
 
         \tool_imageoptimizer\course_optout::set_opted_out($optedout->id, true);
-        (new process_images())->execute();
+        $this->execute_quietly(new process_images());
 
         $this->assertFalse(
             $DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['course']->get_pathnamehash()])
@@ -1880,7 +1897,7 @@ final class process_images_test extends \advanced_testcase {
 
         // Opting back in makes the course eligible again.
         \tool_imageoptimizer\course_optout::set_opted_out($optedout->id, false);
-        (new process_images())->execute();
+        $this->execute_quietly(new process_images());
         $this->assertTrue(
             $DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['course']->get_pathnamehash()])
         );
@@ -1959,7 +1976,7 @@ final class process_images_test extends \advanced_testcase {
         // component is written directly. "core_user" must also exclude files
         // that the file storage records as "user".
         set_config('excludedcomponents', 'tool_imageoptimizer_excluded,core_user', 'tool_imageoptimizer');
-        (new process_images())->execute();
+        $this->execute_quietly(new process_images());
 
         foreach (['tool_imageoptimizer_excluded', 'user'] as $component) {
             $this->assertFalse(
@@ -1977,7 +1994,7 @@ final class process_images_test extends \advanced_testcase {
 
         // Removing a component from the list makes its files eligible again.
         set_config('excludedcomponents', 'tool_imageoptimizer_excluded', 'tool_imageoptimizer');
-        (new process_images())->execute();
+        $this->execute_quietly(new process_images());
         $this->assertTrue(
             $DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['user']->get_pathnamehash()])
         );
@@ -2029,7 +2046,7 @@ final class process_images_test extends \advanced_testcase {
         $this->assertNotFalse($draft);
 
         // Cron runs while the form is open, then the teacher saves it.
-        (new process_images())->execute();
+        $this->execute_quietly(new process_images());
         $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $draft->get_pathnamehash()]));
         file_save_draft_area_files($draftitemid, $context->id, 'mod_page', 'content', 0);
 
@@ -2079,7 +2096,7 @@ final class process_images_test extends \advanced_testcase {
             ], $image);
             $url = \moodle_url::make_draftfile_url($draftitemid, '/', 'screenshot test.png')->out(false);
 
-            $task->execute();
+            $this->execute_quietly($task);
             $this->assertSame($draft->get_contenthash(), $fs->get_file_by_id($draft->get_id())->get_contenthash());
             $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $draft->get_pathnamehash()]));
 
@@ -2096,7 +2113,7 @@ final class process_images_test extends \advanced_testcase {
             $saved = $fs->get_file($contextid, $component, $filearea, $itemid, '/', 'screenshot test.png');
             $this->assertNotFalse($saved);
 
-            $task->execute();
+            $this->execute_quietly($task);
             $optimized = $fs->get_file($contextid, $component, $filearea, $itemid, '/', 'screenshot test.png');
             $this->assertNotFalse($optimized);
             $this->assertLessThan($saved->get_filesize(), $optimized->get_filesize());
@@ -2139,7 +2156,7 @@ final class process_images_test extends \advanced_testcase {
                 return 2048;
             }
         };
-        $task->execute();
+        $this->execute_quietly($task);
 
         // Other small images on the site may be processed; this one must not be.
         $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $file->get_pathnamehash()]));

@@ -249,7 +249,9 @@ The totals are cached; the scheduled task adjusts them
 by what each run added or removed, and recounts the whole table only when
 the cache is empty or a day old, so neither viewing the report nor a normal run
 reads the whole tracking table. The page shows when the totals were last
-updated. The full list picks each page on the tracking table's indexes alone and
+updated. The totals include the average saving per optimized file, in bytes and
+as a percentage of the original size; the percentage is not adjusted by
+runs and is refreshed with each recount. The full list picks each page on the tracking table's indexes alone and
 joins only that page's rows, and its links are built without a query per row.
 The course report reads the course's contexts first and then only the tracking
 rows in them.

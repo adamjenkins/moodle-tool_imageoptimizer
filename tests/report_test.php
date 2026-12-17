@@ -151,6 +151,18 @@ final class report_test extends \advanced_testcase {
         $this->assertSame(300, (int) $summary->savedbytes);
     }
 
+    public function test_get_summary_reports_average_saving_per_file(): void {
+        $this->resetAfterTest();
+        $this->assertSame(0, report::get_summary()->averagebytes);
+
+        $this->create_tracking_record(1, 1000, 900);
+        $this->create_tracking_record(2, 500, 500);
+        $this->create_tracking_record(3, 1000, 500);
+        $summary = report::get_summary();
+        $this->assertSame(300, $summary->averagebytes);
+        $this->assertSame(30.0, $summary->averagepercent);
+    }
+
     public function test_cached_totals_drop_legacy_short_lists_when_updated(): void {
         $this->resetAfterTest();
         $stats = report::rebuild_site_stats();
