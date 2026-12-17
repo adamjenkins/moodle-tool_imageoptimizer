@@ -64,7 +64,6 @@ $string['report:hiddenfile'] = 'A file you cannot open';
 $string['report:imagickavailable'] = 'Imagick is available in the web server PHP environment.';
 $string['report:imagickmissing'] = 'Imagick is not available in the web server PHP environment. If it is also unavailable to the scheduled task, optimization is suspended unless metadata loss has been accepted in the plugin settings. GD may remove metadata when re-encoding images.';
 $string['report:imagicktaskphp'] = 'The scheduled task may use a different PHP environment; check that Imagick is available there too.';
-$string['report:averagepercent'] = 'Average saving per optimized file (%)';
 $string['report:averagesaving'] = 'Average saving per optimized file';
 $string['report:metric'] = 'Metric';
 $string['report:noavif'] = 'The target format is AVIF, but neither Imagick with AVIF support nor GD with AVIF support (PHP 8.1+) is available to the web server. If the scheduled task has neither, it cannot write AVIF and leaves the images unchanged.';
