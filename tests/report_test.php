@@ -110,6 +110,10 @@ final class report_test extends \advanced_testcase {
 
         $html = \tool_imageoptimizer\output\report_table::scheduled_task();
         $this->assertStringContainsString(get_string('never'), $html);
+        $this->assertStringContainsString(
+            get_string('report:batchlimit', 'tool_imageoptimizer', \tool_imageoptimizer\task\process_images::BATCH_LIMIT),
+            $html
+        );
         $this->assertStringContainsString(userdate($next), $html);
         $this->assertStringContainsString('scheduledtasks.php?lastchanged=', $html);
         $this->assertStringContainsString(rawurlencode(\tool_imageoptimizer\task\process_images::class), $html);

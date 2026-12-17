@@ -22,16 +22,44 @@ above a configurable file size threshold that haven't been processed yet, and:
 4. Records the result in the `tool_imageoptimizer_files` tracking table so
    the same file isn't reprocessed on the next run.
 
+Each run considers up to 200 files, including reoptimizations; images not
+reached yet may be processed in later runs. The administrator report shows
+the current per-run limit.
+
 The file size must be strictly greater than the minimum, regardless of image
 dimensions. The maximum width and height control resizing, not selection:
 eligible images already within both limits are still recompressed, while images
 exceeding those dimensions at or below the minimum file size are not processed.
 The original is only replaced when the resulting file is smaller.
 
+Images in labels and course section descriptions are eligible after the form
+is saved. While editing, Moodle uses temporary `draftfile.php` URLs; draft
+files are deliberately excluded to avoid altering an open form or bypassing
+course exclusions. Once saved, the permanent files are processed by a later
+scheduled task run, subject to the same size, exclusion and safety checks.
+
+The source formats can be selected in the settings. JPEG, PNG, GIF, WebP and
+AVIF are enabled by default; TIFF is disabled by default and requires Imagick
+in the scheduled task. The selection applies to both new files and manual
+reoptimization, based on each file's current stored format. With no source
+format selected, no images are examined.
+
 With "Keep original", non-animated GIF images are converted to PNG to preserve
 transparency. Animated images are not optimized. Transparency is kept in PNG,
 WebP and AVIF output. A JPEG cannot be transparent, so with the JPEG target an
-image that may have transparent pixels is optimized as PNG instead.
+image that may have transparent pixels is optimized as PNG instead. TIFF can
+have transparency, so TIFF sources use PNG with the JPEG target. With "Keep
+original", TIFF stays TIFF. Multi-page TIFF files are left untouched. Oriented
+TIFF files containing EXIF or XMP are left unchanged when conversion to another
+format is requested, to avoid a second rotation from the preserved metadata.
+
+Imagick can drop native TIFF metadata, even when it preserves image profiles.
+By default, TIFF files are replaced only when their metadata can be verified as
+preserved. This check is conservative: it also leaves files untouched when
+their metadata cannot be compared, including some conversions to other formats.
+Administrators may explicitly accept possible TIFF metadata loss in the
+settings. After granting consent, use **Re-run image optimization** to
+reconsider TIFF files already examined.
 
 Changing the target format does not automatically revisit images. To
 re-evaluate previously examined images, save the settings and use **Re-run
@@ -79,16 +107,16 @@ JPEG as another format, it turns the pixels the way the EXIF orientation says,
 so photos are not shown sideways. Imagick's ability to preserve profiles also
 depends on the output format and installed libraries.
 
-The EXIF, IPTC and XMP metadata of an image are kept as they were uploaded
+For formats other than TIFF, the EXIF, IPTC and XMP metadata of an image are kept as they were uploaded
 (Moodle itself does not remove them either), and that includes any GPS
 location a camera or phone wrote into a photo. Versions before 1.5.0 removed
 this metadata as a side effect, and with it the EXIF orientation, so some
 photos could be shown sideways after optimization.
 
-Only JPEG, PNG, GIF, WebP and AVIF files are processed, checked both on the stored
+Only enabled JPEG, PNG, GIF, WebP, AVIF and TIFF files are processed, checked both on the stored
 mimetype and on the file's actual bytes. Animated images (animated GIF, APNG,
 animated WebP, animated AVIF) are left untouched, because re-encoding would keep only the
-first frame. Aliases, and files that aliases point at, are also left
+first frame, as are multi-page TIFF files. Aliases, and files that aliases point at, are also left
 untouched, so those links are never turned into stale copies. Skipped files
 are still recorded, so they are not re-examined on every run. Files over
 100 MB are never selected: a file is read whole before its header is checked,
@@ -130,6 +158,8 @@ Site administration → Plugins → Admin tools → Image optimizer:
 | Enable course reports | Lets teachers view and download their course report | On |
 | Allow courses to opt out | Lets teachers exclude their course from optimization | On |
 | Minimum file size (KB) | Only images larger than this are processed | 500 |
+| Source formats | Formats to examine; TIFF requires Imagick | JPEG, PNG, GIF, WebP, AVIF |
+| Accept possible TIFF metadata loss | Allow TIFF optimization when metadata preservation cannot be verified | Off |
 | Excluded components | Components whose images are never optimized, chosen from a searchable list | (none) |
 | Accept metadata loss when using GD | Allow GD even though metadata may be lost | Off |
 | Maximum width / height (px) | Images exceeding either dimension are resized down, preserving aspect ratio | 1920 / 1080 |
@@ -258,7 +288,7 @@ not be able to write WebP.
 - Moodle 5.0+ (`$plugin->requires = 2025041400`), supported up to 5.3
 - PHP's GD extension (always available in a standard Moodle install)
 - Imagick extension (optional, used automatically when present for better
-  quality and broader format support)
+  quality and broader format support; required for TIFF)
 
 ## Privacy
 
@@ -279,7 +309,7 @@ file no longer exists. See `classes/privacy/provider.php`.
   memory proportional to declared pixel dimensions rather than file size on
   disk, so without this check a small, maliciously crafted file could
   trigger a decompression-bomb-style memory exhaustion on the cron process.
-- Only the JPEG, PNG, GIF, WebP and AVIF decoders are ever reached: the file's
+- Only the enabled JPEG, PNG, GIF, WebP, AVIF and TIFF decoders are reached: the file's
   sniffed type must be on that allowlist, and with Imagick the decoder is
   pinned to that type before reading, so ImageMagick never picks a coder
   from the bytes alone. The plugin also sets Imagick resource limits (area,

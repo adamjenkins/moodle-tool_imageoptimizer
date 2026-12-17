@@ -56,12 +56,18 @@ class process_images extends \core\task\scheduled_task {
      */
     const MAX_PIXELS = 40_000_000;
 
-    /**
-     * Mimetypes the task will select and decode. Anything else (TIFF, BMP, PSD,
-     * SVG, ICO, ...) is left alone: it is not worth widening the parser attack
-     * surface for formats the encoder cannot write back anyway.
-     */
-    const ALLOWED_MIMETYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif'];
+    /** Supported source formats, with the stored mimetype and sniffed image types. */
+    const SOURCE_FORMATS = [
+        'jpeg' => ['mimetype' => 'image/jpeg', 'types' => [IMAGETYPE_JPEG]],
+        'png' => ['mimetype' => 'image/png', 'types' => [IMAGETYPE_PNG]],
+        'gif' => ['mimetype' => 'image/gif', 'types' => [IMAGETYPE_GIF]],
+        'webp' => ['mimetype' => 'image/webp', 'types' => [IMAGETYPE_WEBP]],
+        'avif' => ['mimetype' => 'image/avif', 'types' => [IMAGETYPE_AVIF]],
+        'tiff' => ['mimetype' => 'image/tiff', 'types' => [IMAGETYPE_TIFF_II, IMAGETYPE_TIFF_MM]],
+    ];
+
+    /** Existing source formats remain enabled on new and upgraded sites. */
+    const DEFAULT_SOURCE_FORMATS = ['jpeg', 'png', 'gif', 'webp', 'avif'];
 
     /**
      * Metadata profiles kept when Imagick strips an image.
@@ -72,11 +78,45 @@ class process_images extends \core\task\scheduled_task {
     private static ?bool $imagickavif = null;
 
     /**
-     * Sniffed image types (getimagesizefromstring() index 2) allowed to be
-     * decoded, matching ALLOWED_MIMETYPES. A file whose stored mimetype is
-     * allowed but whose bytes are something else is recorded and skipped.
+     * Source formats enabled by the administrator. An unset setting preserves
+     * the existing behaviour, while an empty setting means none are enabled.
+     *
+     * @return array enabled entries from SOURCE_FORMATS
      */
-    const ALLOWED_IMAGETYPES = [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_GIF, IMAGETYPE_WEBP, IMAGETYPE_AVIF];
+    public static function enabled_source_formats(): array {
+        $setting = get_config('tool_imageoptimizer', 'sourceformats');
+        $enabled = $setting === false ? self::DEFAULT_SOURCE_FORMATS : explode(',', $setting);
+        return array_intersect_key(self::SOURCE_FORMATS, array_flip($enabled));
+    }
+
+    /**
+     * Whether TIFF files can be read by the scheduled task's Imagick.
+     *
+     * @return bool
+     */
+    protected function tiff_available(): bool {
+        return $this->imagick_available() && (bool) \Imagick::queryFormats('TIFF');
+    }
+
+    /**
+     * SQL for enabled source mimetypes. TIFF is deferred until Imagick is available.
+     *
+     * @return array [condition, parameters]
+     */
+    protected function source_mimetype_condition(): array {
+        global $DB;
+
+        $formats = self::enabled_source_formats();
+        if (isset($formats['tiff']) && !$this->tiff_available()) {
+            unset($formats['tiff']);
+        }
+        if (!$formats) {
+            return ['1 = 0', []];
+        }
+        $mimetypes = array_column($formats, 'mimetype');
+        [$sql, $params] = $DB->get_in_or_equal($mimetypes, SQL_PARAMS_NAMED, 'mime');
+        return ["f.mimetype {$sql}", $params];
+    }
 
     /**
      * Get the task name as shown in the scheduled tasks admin UI.
@@ -156,14 +196,17 @@ class process_images extends \core\task\scheduled_task {
         // before its header is checked, and the stored mimetype comes from the
         // file name alone, so a huge file named *.png could exhaust the memory
         // of every cron run and stop all optimization.
-        [$mimesql, $params] = $DB->get_in_or_equal(self::ALLOWED_MIMETYPES, SQL_PARAMS_NAMED, 'mime');
+        if (isset(self::enabled_source_formats()['tiff']) && !$this->tiff_available()) {
+            mtrace('tool_imageoptimizer: TIFF files are deferred because Imagick with TIFF support is unavailable.');
+        }
+        [$mimecondition, $params] = $this->source_mimetype_condition();
         $exclusion = \tool_imageoptimizer\course_optout::get_exclusion_sql();
         [$componentexclusion, $componentparams] = \tool_imageoptimizer\component_exclusion::get_exclusion_sql();
         $sql = "SELECT f.*
                   FROM {files} f
              LEFT JOIN {tool_imageoptimizer_files} o ON o.pathnamehash = f.pathnamehash
              LEFT JOIN {context} ctx ON ctx.id = f.contextid
-                 WHERE f.mimetype {$mimesql}
+                 WHERE {$mimecondition}
                    AND f.filename <> '.'
                    AND f.filesize > :minsize
                    AND f.filesize <= :maxsize
@@ -356,7 +399,7 @@ class process_images extends \core\task\scheduled_task {
             }
 
             [$idsql, $params] = $DB->get_in_or_equal(array_keys($tracking), SQL_PARAMS_NAMED, 'track');
-            [$mimesql, $mimeparams] = $DB->get_in_or_equal(self::ALLOWED_MIMETYPES, SQL_PARAMS_NAMED, 'mime');
+            [$mimecondition, $mimeparams] = $this->source_mimetype_condition();
             $exclusion = \tool_imageoptimizer\course_optout::get_exclusion_sql();
             [$componentexclusion, $componentparams] = \tool_imageoptimizer\component_exclusion::get_exclusion_sql();
             $params += $mimeparams + $componentparams;
@@ -367,7 +410,7 @@ class process_images extends \core\task\scheduled_task {
                    JOIN {files} f ON f.pathnamehash = o.pathnamehash
               LEFT JOIN {context} ctx ON ctx.id = f.contextid
                   WHERE o.id {$idsql}
-                    AND f.mimetype {$mimesql}
+                    AND {$mimecondition}
                     AND f.filename <> '.'
                     AND f.filesize <= :maxsize
                     AND f.component <> 'tool_imageoptimizer'
@@ -567,16 +610,17 @@ class process_images extends \core\task\scheduled_task {
         // A header whose dimensions cannot be read (0 x 0) is refused too:
         // otherwise its product is 0 and any canvas would pass the guard.
         // The sniffed type must be on the allowlist too, whatever the stored
-        // mimetype claims, so only the JPEG/PNG/GIF/WebP/AVIF decoders are reached.
+        // mimetype claims, so only enabled image decoders are reached.
         // Multi-frame images (animated GIF, APNG, animated WebP) are skipped:
         // re-encoding keeps a single frame, irreversibly losing the animation,
         // and every frame is decoded, which the pixel guard does not bound.
         // A file that has aliases pointing at it is skipped as well: replacing
         // it would detach those aliases into standalone copies of the old bytes.
         $imageinfo = @getimagesizefromstring($content);
+        $allowedtypes = array_merge(...array_column(self::enabled_source_formats(), 'types'));
         if (
             $imageinfo === false
-            || !in_array($imageinfo[2], self::ALLOWED_IMAGETYPES, true)
+            || !in_array($imageinfo[2], $allowedtypes, true)
             || $imageinfo[0] < 1
             || $imageinfo[1] < 1
             || $imageinfo[0] * $imageinfo[1] > self::MAX_PIXELS
@@ -592,6 +636,13 @@ class process_images extends \core\task\scheduled_task {
             return 0;
         }
         $inputformat = image_type_to_extension($imageinfo[2], false);
+        $istiff = in_array($imageinfo[2], [IMAGETYPE_TIFF_II, IMAGETYPE_TIFF_MM], true);
+
+        if ($istiff && !$this->tiff_available()) {
+            mtrace('tool_imageoptimizer: TIFF file id ' . $file->get_id() . ' needs Imagick with TIFF support.');
+            $this->record_processed($file, $originalsize, $originalsize, null, $tracking);
+            return 0;
+        }
 
         // Clamp administrator-configured values to sane ranges: a quality
         // outside 1-100 or a zero dimension (which makes the resize ratio 0)
@@ -624,6 +675,12 @@ class process_images extends \core\task\scheduled_task {
             return 0;
         }
 
+        if ($istiff && $format['format'] === 'avif' && !static::imagick_can_write_avif()) {
+            mtrace('tool_imageoptimizer: TIFF file id ' . $file->get_id() . ' needs Imagick with AVIF support.');
+            $this->record_processed($file, $originalsize, $originalsize, null, $tracking);
+            return 0;
+        }
+
         if (
             $this->imagick_available() &&
             ($format['format'] !== 'avif' || static::imagick_can_write_avif() ||
@@ -642,10 +699,26 @@ class process_images extends \core\task\scheduled_task {
         }
 
         if ($newcontent === null || strlen($newcontent) >= $originalsize) {
+            if ($istiff && $newcontent === null) {
+                mtrace('tool_imageoptimizer: TIFF file id ' . $file->get_id() .
+                    ' was left unchanged because it has multiple pages or could not be encoded.');
+            }
             // Optimization did not help; leave the original file untouched but
             // still record it so it is not re-decoded and re-encoded every run.
             $this->record_processed($file, $originalsize, $originalsize, null, $tracking);
             return 0;
+        }
+
+        if ($istiff && !get_config('tool_imageoptimizer', 'allowtiffmetadataloss')) {
+            $keeptiff = $format['format'] === 'tiff';
+            $metadata = self::tiff_metadata($content, $keeptiff);
+            $newmetadata = $keeptiff ? self::tiff_metadata($newcontent, true) : [];
+            if ($metadata === null || $newmetadata === null || array_diff_assoc($metadata, $newmetadata)) {
+                mtrace('tool_imageoptimizer: TIFF file id ' . $file->get_id() .
+                    ' was left unchanged because its metadata could not be verified.');
+                $this->record_processed($file, $originalsize, $originalsize, null, $tracking);
+                return 0;
+            }
         }
 
         // Keep the original filename: components such as labels and pages embed
@@ -827,9 +900,86 @@ class process_images extends \core\task\scheduled_task {
                 // An alpha plane is an auxiliary image declared in the meta box.
                 $head = substr($content, 0, 65536);
                 return strpos($head, 'auxiliary:alpha') !== false || strpos($head, 'auxid:1') !== false;
+            case IMAGETYPE_TIFF_II:
+            case IMAGETYPE_TIFF_MM:
+                // TIFF supports several alpha representations; do not flatten them to JPEG.
+                return true;
             default:
                 return false;
         }
+    }
+
+    /**
+     * Read comparable native TIFF metadata. Unknown tags, nested directories
+     * and oversized values are rejected rather than assuming they are safe.
+     *
+     * @param string $content TIFF bytes
+     * @param bool $includeorientation compare orientation when retaining TIFF
+     * @return array|null tag => type, count and value hash; null if unverifiable
+     */
+    protected static function tiff_metadata(string $content, bool $includeorientation): ?array {
+        $length = strlen($content);
+        $header = substr($content, 0, 4);
+        if ($header === "II\x2a\x00") {
+            [$short, $long] = ['v', 'V'];
+        } else if ($header === "MM\x00\x2a") {
+            [$short, $long] = ['n', 'N'];
+        } else {
+            return null;
+        }
+        if ($length < 8) {
+            return null;
+        }
+        $offset = unpack($long, substr($content, 4, 4))[1];
+        if ($offset > $length - 2) {
+            return null;
+        }
+        $count = unpack($short, substr($content, $offset, 2))[1];
+        if ($count > intdiv($length - $offset - 2, 12)) {
+            return null;
+        }
+        $structural = [
+            256, 257, 258, 259, 262, 266, 273, 277, 278, 279, 284, 317, 322, 323, 324, 325, 338, 339,
+        ];
+        $metadata = [
+            270, 271, 272, 282, 283, 285, 286, 287, 296, 297, 301, 305, 306, 315, 316, 318, 319, 320, 321,
+            332, 333, 334, 336, 700, 33432, 33723, 34377, 34675,
+        ];
+        if ($includeorientation) {
+            $metadata[] = 274;
+        } else {
+            $structural[] = 274;
+        }
+        $typesizes = [1 => 1, 2 => 1, 3 => 2, 4 => 4, 5 => 8, 6 => 1, 7 => 1, 8 => 2, 9 => 4, 10 => 8, 11 => 4, 12 => 8];
+        $result = [];
+        for ($i = 0; $i < $count; $i++) {
+            $entry = $offset + 2 + $i * 12;
+            $tag = unpack($short, substr($content, $entry, 2))[1];
+            if (in_array($tag, $structural, true)) {
+                continue;
+            }
+            if (!in_array($tag, $metadata, true) || isset($result[$tag])) {
+                return null;
+            }
+            $type = unpack($short, substr($content, $entry + 2, 2))[1];
+            $values = unpack($long, substr($content, $entry + 4, 4))[1];
+            if (
+                $tag === 297 && $type === 3 && $values === 2
+                && substr($content, $entry + 8, 4) === pack($short, 0) . pack($short, 1)
+            ) {
+                continue;
+            }
+            if (!isset($typesizes[$type]) || $values > intdiv(1024 * 1024, $typesizes[$type])) {
+                return null;
+            }
+            $size = $values * $typesizes[$type];
+            $valueoffset = $size <= 4 ? $entry + 8 : unpack($long, substr($content, $entry + 8, 4))[1];
+            if ($valueoffset > $length - $size) {
+                return null;
+            }
+            $result[$tag] = $type . ':' . $values . ':' . hash('sha256', substr($content, $valueoffset, $size));
+        }
+        return $result;
     }
 
     /**
@@ -884,6 +1034,9 @@ class process_images extends \core\task\scheduled_task {
             if ($originalmimetype === 'image/avif') {
                 return ['format' => 'avif', 'mimetype' => 'image/avif'];
             }
+            if ($originalmimetype === 'image/tiff') {
+                return ['format' => 'tiff', 'mimetype' => 'image/tiff'];
+            }
             if ($originalmimetype === 'image/gif') {
                 // GIF carries transparency (and possibly animation). Re-encoding
                 // it as JPEG would flatten transparent pixels to black, so keep
@@ -908,12 +1061,12 @@ class process_images extends \core\task\scheduled_task {
      * Resize/recompress image content using the Imagick extension.
      *
      * @param string $content original image bytes
-     * @param string $format one of 'jpeg', 'png', 'webp', 'avif'
+     * @param string $format one of 'jpeg', 'png', 'webp', 'avif', 'tiff'
      * @param int $maxwidth
      * @param int $maxheight
      * @param int $quality
      * @param string|null $inputformat decoder to pin ('jpeg', 'png', 'gif',
-     *        'webp' or 'avif'), so ImageMagick never picks a coder from the bytes alone
+     *        'webp', 'avif' or 'tiff'), so ImageMagick never picks a coder from the bytes alone
      * @return string|null encoded image content, or null on failure
      */
     protected function optimize_with_imagick(
@@ -944,6 +1097,26 @@ class process_images extends \core\task\scheduled_task {
                 $im->setFormat($inputformat);
             }
             $im->readImageBlob($content);
+            if ($im->getNumberImages() > 1) {
+                $im->destroy();
+                return null;
+            }
+
+            if (
+                $inputformat === 'tiff' && $format !== 'tiff'
+                && !in_array($im->getImageOrientation(), [\Imagick::ORIENTATION_UNDEFINED, \Imagick::ORIENTATION_TOPLEFT], true)
+            ) {
+                // Rotating pixels while copying an old orientation in EXIF or XMP
+                // could rotate them a second time in the destination format.
+                foreach (['exif', 'xmp'] as $name) {
+                    if (in_array($name, $im->getImageProfiles('*', false), true)) {
+                        mtrace('tool_imageoptimizer: cannot safely convert an oriented TIFF with EXIF or XMP.');
+                        $im->destroy();
+                        return null;
+                    }
+                }
+                $im->autoOrient();
+            }
 
             $width = $im->getImageWidth();
             $height = $im->getImageHeight();

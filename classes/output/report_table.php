@@ -55,6 +55,11 @@ class report_table {
             [get_string('nextruntime', 'tool_task'), $renderer->next_run_time($task)],
         ];
         return \html_writer::tag('p', get_string('report:tasknote', 'tool_imageoptimizer')) .
+            \html_writer::tag('p', get_string(
+                'report:batchlimit',
+                'tool_imageoptimizer',
+                \tool_imageoptimizer\task\process_images::BATCH_LIMIT
+            )) .
             \html_writer::table($table) . $link;
     }
 
