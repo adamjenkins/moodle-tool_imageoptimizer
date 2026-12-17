@@ -1,5 +1,18 @@
 # Changes
 
+## v1.7.0
+
+- **Choose the source formats.** A new "Source formats" setting chooses which image formats are
+  optimized. JPEG, PNG, GIF, WebP and AVIF stay on by default. Thanks to Badatos (Olivier
+  Bado-Faustin) for this and the TIFF support (#7).
+- **Optional TIFF support** (off by default; needs Imagick with TIFF support). Multi-page TIFFs are
+  never touched. A TIFF is only replaced when its metadata (description, artist, copyright, date,
+  camera and colour information) is kept, unless "Accept possible TIFF metadata loss" is ticked.
+  Technical tags such as the resolution do not count, so plain scans can be converted to another
+  format. Enabling TIFF lets ImageMagick read TIFF files that any user can upload: keep it up to date.
+- **Report:** the average saving per optimized file, and how many files each task run handles.
+- **Task log:** a summary of each run. A re-run that shrinks files again now counts them correctly.
+
 ## v1.6.1
 
 - **Fixed: transparent images turned black.** When images were processed with GD (the fallback

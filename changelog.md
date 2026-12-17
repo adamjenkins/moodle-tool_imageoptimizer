@@ -2,28 +2,53 @@
 
 All notable changes to `tool_imageoptimizer` are documented here.
 
-## [Unreleased]
+## [1.7.0] - 2026-12-17
 
 ### Added
 
-- A **Source formats** setting (checkbox list) chooses the formats the scheduled task processes.
-  JPEG, PNG, GIF, WebP and AVIF stay enabled by default, so existing sites keep their behaviour.
-- Optional TIFF support, unchecked by default. It needs Imagick with TIFF support; "Keep original"
-  keeps TIFF as TIFF, and TIFF to AVIF needs Imagick with AVIF support (no GD fallback). Multi-page
-  TIFFs are never processed. A TIFF is processed only when its native metadata can be verified as
-  preserved; the **Allow TIFF metadata loss** setting lifts this safeguard, after which "Re-run
-  image optimization" reconsiders the skipped files.
-- The report shows the number of files each scheduled task run processes (200), so a large backlog
-  is understood to take several runs.
-- The report metrics include the average saving per optimized file, in bytes and as a percentage
-  of the original size. The percentage is refreshed when the cached totals are recounted.
-- The scheduled task log summarizes each run: new files and reoptimization files processed, files
-  reduced in size and space saved.
+- **Source formats** setting (checkbox list) chooses the formats the scheduled task processes. JPEG,
+  PNG, GIF, WebP and AVIF stay enabled by default, so existing sites keep their behaviour. It applies to
+  new files and to "Re-run image optimization". Thanks to Badatos (Olivier Bado-Faustin) for the
+  feature (#7).
+- **Optional TIFF support**, off by default (#7, Badatos). It needs Imagick with TIFF support; GD is
+  never used for TIFF.
+  - "Keep original" keeps TIFF as TIFF; with the JPEG target a TIFF becomes PNG (it may be transparent);
+    TIFF to AVIF needs Imagick's AVIF encoder.
+  - Multi-page TIFFs are never processed. A rotated TIFF is turned upright when converted, and left alone
+    if it carries EXIF or XMP, which would rotate it a second time.
+  - Metadata safeguard: a TIFF is replaced only when its metadata can be verified as kept, unless the new
+    **Accept possible TIFF metadata loss** setting is ticked.
+- The report says how many files each scheduled task run handles (200), so a large backlog is known to
+  take several runs (#7, Badatos).
+- The report shows the average saving per optimized file, in bytes and as a percentage of the original
+  size. The percentage is refreshed when the cached totals are recounted (#7, Badatos).
+- The scheduled task log summarizes each run: new and reoptimized files processed, files reduced and
+  space saved (#7, Badatos).
+
+### Changed
+
+- Technical TIFF tags no longer count as metadata in the TIFF safeguard: the resolution, page number and
+  position, the software that wrote the file, the palette and halftone tables, and sRGB's white point and
+  primaries (which ImageMagick writes on every RGB TIFF). A plain scan can now
+  be converted without accepting metadata loss; a description, artist, copyright, date, camera, colour,
+  XMP, IPTC or ICC tag still needs that consent, and unknown tags or EXIF/GPS directories still leave the
+  file untouched.
+- The TIFF safeguard decides from the original's header before the image is decoded, instead of after
+  decoding and encoding it, when the answer is already "leave it".
+- The TIFF setting and the README's security notes say that enabling TIFF lets ImageMagick read TIFF
+  files any user can upload.
+- CI: two jobs (PHP 8.4, Moodle 5.2) run without Imagick, so the GD fallback is tested on every push; the
+  GitHub runners' PHP has Imagick, so until now every job tested only the Imagick path.
+- Tests: the Imagick side of 1.6.1's fix (transparency kept, JPEG flattened onto white) now has its own
+  test; the 1.6.1 notes called it untested.
 
 ### Fixed
 
+- The run summary counted only files that had no saving before, so a reoptimization pass that reduced
+  files again reported "0 file(s) reduced". It now counts every file replaced in the run.
 - The unit test for GIF transparency built its opaque GIF in a way that some GD builds flag as
-  transparent, so it failed there; the GIF is now built without any transparent colour.
+  transparent, so it failed there; the GIF is now built without any transparent colour. Thanks to
+  Badatos (#7).
 
 ## [1.6.1] - 2026-12-16
 
