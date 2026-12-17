@@ -55,6 +55,11 @@ class report_table {
             [get_string('nextruntime', 'tool_task'), $renderer->next_run_time($task)],
         ];
         return \html_writer::tag('p', get_string('report:tasknote', 'tool_imageoptimizer')) .
+            \html_writer::tag('p', get_string(
+                'report:batchlimit',
+                'tool_imageoptimizer',
+                \tool_imageoptimizer\task\process_images::BATCH_LIMIT
+            )) .
             \html_writer::table($table) . $link;
     }
 
@@ -94,6 +99,11 @@ class report_table {
             [get_string('report:filestracked', 'tool_imageoptimizer'), (int) $summary->filestracked],
             [get_string('report:filesoptimized', 'tool_imageoptimizer'), (int) $summary->filesoptimized],
             [get_string('report:savedspace', 'tool_imageoptimizer'), display_size((int) $summary->savedbytes)],
+            [
+                get_string('report:averagesaving', 'tool_imageoptimizer'),
+                display_size((int) $summary->averagebytes) .
+                    ' (' . format_float((float) $summary->averagepercent, 1) . ' %)',
+            ],
         ];
         return \html_writer::table($table);
     }

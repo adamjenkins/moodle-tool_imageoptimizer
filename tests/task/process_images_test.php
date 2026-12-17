@@ -42,6 +42,20 @@ final class process_images_test extends \advanced_testcase {
     }
 
     /**
+     * Run the task, discarding its progress summary.
+     *
+     * @param \tool_imageoptimizer\task\process_images $task
+     */
+    private function execute_quietly(\tool_imageoptimizer\task\process_images $task): void {
+        ob_start();
+        try {
+            $task->execute();
+        } finally {
+            ob_end_clean();
+        }
+    }
+
+    /**
      * Build a solid-colour PNG of the given dimensions, large enough that
      * GD/Imagick re-encoding will reliably shrink it.
      *
@@ -148,6 +162,11 @@ final class process_images_test extends \advanced_testcase {
         $task = new process_images();
         $result = $this->call_protected($task, 'resolve_target_format', ['image/gif', 'keep']);
         $this->assertSame(['format' => 'png', 'mimetype' => 'image/png'], $result);
+    }
+
+    public function test_resolve_target_format_keep_preserves_tiff(): void {
+        $result = $this->call_protected(new process_images(), 'resolve_target_format', ['image/tiff', 'keep']);
+        $this->assertSame(['format' => 'tiff', 'mimetype' => 'image/tiff'], $result);
     }
 
     public function test_resolve_target_format_explicit_webp_overrides_original(): void {
@@ -285,11 +304,14 @@ final class process_images_test extends \advanced_testcase {
         ob_start();
         imagegif($palette);
         $transparentgif = ob_get_clean();
-        imagecolortransparent($palette, -1);
-        ob_start();
-        imagegif($palette);
-        $opaquegif = ob_get_clean();
         imagedestroy($palette);
+        // Never marked transparent: clearing the index afterwards leaves a flagged extension in some GD builds.
+        $opaquepalette = imagecreate(40, 30);
+        imagecolorallocate($opaquepalette, 255, 255, 255);
+        ob_start();
+        imagegif($opaquepalette);
+        $opaquegif = ob_get_clean();
+        imagedestroy($opaquepalette);
         $this->assertTrue(process_images::may_have_transparency($palettepng, IMAGETYPE_PNG));
         $this->assertTrue(process_images::may_have_transparency($transparentgif, IMAGETYPE_GIF));
         $this->assertFalse(process_images::may_have_transparency($opaquegif, IMAGETYPE_GIF));
@@ -1019,7 +1041,7 @@ final class process_images_test extends \advanced_testcase {
         $fs->create_file_from_string($filerecord, $content);
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
 
         // The file itself must be left completely untouched...
         $unchanged = $fs->get_file($context->id, 'tool_imageoptimizer_test', 'test', 0, '/', 'bomb.png');
@@ -1038,7 +1060,7 @@ final class process_images_test extends \advanced_testcase {
         // may hold other eligible images, so assert the total is stable across
         // runs rather than an absolute count.)
         $countafterfirst = $DB->count_records('tool_imageoptimizer_files');
-        $task->execute();
+        $this->execute_quietly($task);
         $this->assertSame($countafterfirst, $DB->count_records('tool_imageoptimizer_files'));
     }
 
@@ -1069,7 +1091,7 @@ final class process_images_test extends \advanced_testcase {
         $originalsize = (int) $original->get_filesize();
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
 
         // The original must be left untouched (still a PNG of the same size)...
         $unchanged = $fs->get_file($context->id, 'tool_imageoptimizer_test', 'test', 0, '/', 'solid.png');
@@ -1086,7 +1108,7 @@ final class process_images_test extends \advanced_testcase {
         // A second run must not reprocess it: assert the total is stable across
         // runs (the base PHPUnit dataset may hold other eligible images).
         $countafterfirst = $DB->count_records('tool_imageoptimizer_files');
-        $task->execute();
+        $this->execute_quietly($task);
         $this->assertSame($countafterfirst, $DB->count_records('tool_imageoptimizer_files'));
     }
 
@@ -1140,7 +1162,7 @@ final class process_images_test extends \advanced_testcase {
         $originalsize = $original->get_filesize();
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
 
         // The filename must never change: embedded "@@PLUGINFILE@@/photo.png"
         // references in rich text content rely on the literal filename
@@ -1184,7 +1206,7 @@ final class process_images_test extends \advanced_testcase {
         $created = $fs->create_file_from_string($filerecord, $this->make_png(2000, 1500));
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
         // The file (filename, and therefore pathnamehash, is preserved) has a
         // tracking row after the first run.
         $this->assertTrue(
@@ -1196,7 +1218,7 @@ final class process_images_test extends \advanced_testcase {
         // rather than an absolute value keeps the test robust to other eligible
         // images present in the base PHPUnit dataset.)
         $countafterfirst = $DB->count_records('tool_imageoptimizer_files');
-        $task->execute();
+        $this->execute_quietly($task);
         $this->assertSame($countafterfirst, $DB->count_records('tool_imageoptimizer_files'));
     }
 
@@ -1231,7 +1253,7 @@ final class process_images_test extends \advanced_testcase {
         $originalsize = (int) $original->get_filesize();
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
 
         $optimized = $fs->get_file($context->id, 'tool_imageoptimizer_test', 'test', 0, '/', 'photo.png');
         $this->assertNotFalse($optimized);
@@ -1275,7 +1297,7 @@ final class process_images_test extends \advanced_testcase {
         ], $this->make_solid_png(60, 60));
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
 
         $tracking = $DB->get_record('tool_imageoptimizer_files', ['pathnamehash' => $original->get_pathnamehash()]);
         $this->assertNotFalse($tracking);
@@ -1398,7 +1420,7 @@ final class process_images_test extends \advanced_testcase {
         $contenthash = $original->get_contenthash();
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
 
         // Re-encoding would keep only one frame, so the animation must be left
         // exactly as uploaded...
@@ -1434,7 +1456,7 @@ final class process_images_test extends \advanced_testcase {
         $disguised = $fs->create_file_from_string($this->file_record('picture.png', 'image/png'), $bmp);
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
 
         $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $stored->get_pathnamehash()]));
         $after = $fs->get_file($stored->get_contextid(), 'tool_imageoptimizer_test', 'test', 0, '/', 'picture.bmp');
@@ -1445,6 +1467,321 @@ final class process_images_test extends \advanced_testcase {
         $tracking = $DB->get_record('tool_imageoptimizer_files', ['pathnamehash' => $disguised->get_pathnamehash()]);
         $this->assertNotFalse($tracking);
         $this->assertSame((int) $tracking->originalsize, (int) $tracking->optimizedsize);
+    }
+
+    public function test_source_format_setting_saves_checked_formats(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/adminlib.php');
+        $this->setAdminUser();
+        $page = admin_get_root(true)->locate('tool_imageoptimizer_settings');
+        $setting = $page->settings->tool_imageoptimizersourceformats;
+        $this->assertInstanceOf(\admin_setting_configmulticheckbox::class, $setting);
+        $this->assertSame(array_fill_keys(process_images::DEFAULT_SOURCE_FORMATS, 1), $setting->get_defaultsetting());
+        $this->assertArrayHasKey('tiff', $setting->choices);
+        $html = $setting->output_html($setting->get_defaultsetting());
+        $this->assertMatchesRegularExpression('/type="checkbox" name="[^"]+\[jpeg\]"[^>]*\bchecked\b/', $html);
+        $this->assertMatchesRegularExpression('/type="checkbox" name="[^"]+\[tiff\]"/', $html);
+        $this->assertDoesNotMatchRegularExpression('/type="checkbox" name="[^"]+\[tiff\]"[^>]*\bchecked\b/', $html);
+
+        $this->assertSame('', $setting->write_setting(['png' => 1, 'tiff' => 1, 'xxxxx' => 1]));
+        $this->assertSame(['png', 'tiff'], array_keys(process_images::enabled_source_formats()));
+        $this->assertSame('', $setting->write_setting(['xxxxx' => 1]));
+        $this->assertSame([], process_images::enabled_source_formats());
+    }
+
+    public function test_source_format_selection_applies_to_new_files_and_reoptimization(): void {
+        global $DB;
+
+        unset_config('sourceformats', 'tool_imageoptimizer');
+        $this->assertSame(
+            process_images::DEFAULT_SOURCE_FORMATS,
+            array_keys(process_images::enabled_source_formats())
+        );
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        set_config('minsizekb', 0, 'tool_imageoptimizer');
+        set_config('maxwidth', 200, 'tool_imageoptimizer');
+        set_config('maxheight', 200, 'tool_imageoptimizer');
+        set_config('quality', 80, 'tool_imageoptimizer');
+        set_config('targetformat', 'keep', 'tool_imageoptimizer');
+
+        $fs = get_file_storage();
+        $png = $fs->create_file_from_string($this->file_record('selected.png', 'image/png'), $this->make_png(400, 300));
+        $image = imagecreatefromstring($this->make_png(400, 300));
+        ob_start();
+        imagejpeg($image, null, 90);
+        $jpegcontent = ob_get_clean();
+        imagedestroy($image);
+        $jpeg = $fs->create_file_from_string($this->file_record('excluded.jpg', 'image/jpeg'), $jpegcontent);
+        $task = new class extends process_images {
+            /**
+             * Exercise the GD path.
+             * @return bool
+             */
+            protected function imagick_available(): bool {
+                return false;
+            }
+        };
+
+        set_config('sourceformats', '', 'tool_imageoptimizer');
+        $this->execute_quietly($task);
+        $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $png->get_pathnamehash()]));
+        $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $jpeg->get_pathnamehash()]));
+
+        set_config('sourceformats', 'png', 'tool_imageoptimizer');
+        $this->execute_quietly($task);
+        $pngafter = $fs->get_file_by_hash($png->get_pathnamehash());
+        $this->assertLessThan($png->get_filesize(), $pngafter->get_filesize());
+        $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $jpeg->get_pathnamehash()]));
+
+        set_config('sourceformats', '', 'tool_imageoptimizer');
+        $this->assertSame('started', process_images::start_reoptimization(true));
+        $this->execute_quietly($task);
+        $this->assertFalse(process_images::reoptimization_active());
+        $this->assertSame($pngafter->get_contenthash(), $fs->get_file_by_hash($png->get_pathnamehash())->get_contenthash());
+
+        set_config('sourceformats', 'jpeg', 'tool_imageoptimizer');
+        set_config('maxwidth', 50, 'tool_imageoptimizer');
+        set_config('maxheight', 50, 'tool_imageoptimizer');
+        $this->assertSame('started', process_images::start_reoptimization(true));
+        $this->execute_quietly($task);
+        $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $jpeg->get_pathnamehash()]));
+        $this->assertSame($pngafter->get_contenthash(), $fs->get_file_by_hash($png->get_pathnamehash())->get_contenthash());
+
+        set_config('sourceformats', 'png', 'tool_imageoptimizer');
+        $this->assertSame('started', process_images::start_reoptimization(true));
+        $this->execute_quietly($task);
+        $this->assertNotSame($pngafter->get_contenthash(), $fs->get_file_by_hash($png->get_pathnamehash())->get_contenthash());
+    }
+
+    /**
+     * TIFF needs Imagick, and multi-page files must never lose pages.
+     */
+    public function test_tiff_selection_and_multipage_safety(): void {
+        global $DB;
+
+        if (!class_exists('Imagick') || !\Imagick::queryFormats('TIFF')) {
+            $this->markTestSkipped('Imagick with TIFF support is required.');
+        }
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        set_config('minsizekb', 0, 'tool_imageoptimizer');
+        set_config('maxwidth', 200, 'tool_imageoptimizer');
+        set_config('maxheight', 200, 'tool_imageoptimizer');
+        set_config('quality', 80, 'tool_imageoptimizer');
+        set_config('targetformat', 'keep', 'tool_imageoptimizer');
+        unset_config('sourceformats', 'tool_imageoptimizer');
+
+        $image = new \Imagick();
+        $image->newImage(600, 400, new \ImagickPixel('transparent'), 'tiff');
+        $image->setImageCompression(\Imagick::COMPRESSION_NO);
+        $single = $image->getImageBlob();
+        $image->newImage(600, 400, new \ImagickPixel('red'), 'tiff');
+        $multi = $image->getImagesBlob();
+        $image->destroy();
+        $fs = get_file_storage();
+        $file = $fs->create_file_from_string($this->file_record('single.tiff', 'image/tiff'), $single);
+        $multipage = $fs->create_file_from_string($this->file_record('multi.tiff', 'image/tiff'), $multi);
+        $task = new process_images();
+        $this->execute_quietly($task);
+        $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $file->get_pathnamehash()]));
+
+        set_config('sourceformats', 'tiff', 'tool_imageoptimizer');
+        $nogd = new class extends process_images {
+            /**
+             * Simulate an environment without Imagick.
+             * @return bool
+             */
+            protected function imagick_available(): bool {
+                return false;
+            }
+        };
+        ob_start();
+        $nogd->execute();
+        $message = ob_get_clean();
+        $this->assertStringContainsString('TIFF files are deferred', $message);
+        $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $file->get_pathnamehash()]));
+
+        ob_start();
+        $task->execute();
+        $this->assertStringContainsString('has multiple pages or could not be encoded', ob_get_clean());
+        $after = $fs->get_file_by_hash($file->get_pathnamehash());
+        $this->assertLessThan(strlen($single), $after->get_filesize());
+        $this->assertSame('image/tiff', $after->get_mimetype());
+        $optimized = new \Imagick();
+        $optimized->readImageBlob($after->get_content());
+        $this->assertTrue($optimized->getImageAlphaChannel());
+        $this->assertSame(200, $optimized->getImageWidth());
+        $optimized->destroy();
+        $this->assertSame($multipage->get_contenthash(), $fs->get_file_by_hash($multipage->get_pathnamehash())->get_contenthash());
+        $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $multipage->get_pathnamehash()]));
+    }
+
+    public function test_tiff_to_jpeg_preserves_transparency_as_png(): void {
+        if (!class_exists('Imagick') || !\Imagick::queryFormats('TIFF')) {
+            $this->markTestSkipped('Imagick with TIFF support is required.');
+        }
+        set_config('sourceformats', 'tiff', 'tool_imageoptimizer');
+        set_config('targetformat', 'jpeg', 'tool_imageoptimizer');
+        unset_config('allowtiffmetadataloss', 'tool_imageoptimizer');
+        set_config('maxwidth', 200, 'tool_imageoptimizer');
+        set_config('maxheight', 200, 'tool_imageoptimizer');
+        set_config('quality', 80, 'tool_imageoptimizer');
+        $image = new \Imagick();
+        $image->newImage(600, 400, new \ImagickPixel('transparent'), 'tiff');
+        $image->setImageColorspace(\Imagick::COLORSPACE_GRAY);
+        $image->setImageCompression(\Imagick::COMPRESSION_NO);
+        $content = $image->getImageBlob();
+        $image->destroy();
+
+        $fs = get_file_storage();
+        $file = $fs->create_file_from_string($this->file_record('transparent.tif', 'image/tiff'), $content);
+        $this->call_protected(new process_images(), 'optimize_file', [$file]);
+        $after = $fs->get_file_by_hash($file->get_pathnamehash());
+        $this->assertSame('image/png', $after->get_mimetype());
+        $result = new \Imagick();
+        $result->readImageBlob($after->get_content());
+        $this->assertEqualsWithDelta(0, $result->getImagePixelColor(1, 1)->getColor(true)['a'], 0.001);
+        $result->destroy();
+    }
+
+    public function test_tiff_to_avif_does_not_fall_back_to_gd(): void {
+        if (!class_exists('Imagick') || !\Imagick::queryFormats('TIFF')) {
+            $this->markTestSkipped('Imagick with TIFF support is required.');
+        }
+        set_config('sourceformats', 'tiff', 'tool_imageoptimizer');
+        set_config('targetformat', 'avif', 'tool_imageoptimizer');
+        set_config('allowmetadataloss', 1, 'tool_imageoptimizer');
+        $image = new \Imagick();
+        $image->newImage(200, 100, new \ImagickPixel('red'), 'tiff');
+        $content = $image->getImageBlob();
+        $image->destroy();
+        $fs = get_file_storage();
+        $file = $fs->create_file_from_string($this->file_record('input.tiff', 'image/tiff'), $content);
+        $task = new class extends process_images {
+            /**
+             * Simulate Imagick without an AVIF encoder.
+             * @return bool
+             */
+            protected static function imagick_can_write_avif(): bool {
+                return false;
+            }
+
+            /**
+             * Simulate GD with an AVIF encoder.
+             * @return bool
+             */
+            protected static function gd_can_write_avif(): bool {
+                return true;
+            }
+        };
+        $this->expectOutputRegex('/needs Imagick with AVIF support/');
+        $this->call_protected($task, 'optimize_file', [$file]);
+        $this->assertSame($file->get_contenthash(), $fs->get_file_by_hash($file->get_pathnamehash())->get_contenthash());
+    }
+
+    public function test_tiff_conversion_applies_orientation(): void {
+        if (!class_exists('Imagick') || !\Imagick::queryFormats('TIFF')) {
+            $this->markTestSkipped('Imagick with TIFF support is required.');
+        }
+        $image = new \Imagick();
+        $image->newImage(200, 100, new \ImagickPixel('red'), 'tiff');
+        $image->setImageOrientation(\Imagick::ORIENTATION_RIGHTTOP);
+        $content = $image->getImageBlob();
+        $image->destroy();
+
+        $output = $this->call_protected(new process_images(), 'optimize_with_imagick', [
+            $content, 'png', 1000, 1000, 80, 'tiff',
+        ]);
+        $this->assertNotNull($output);
+        $info = getimagesizefromstring($output);
+        $this->assertSame(100, $info[0]);
+        $this->assertSame(200, $info[1]);
+    }
+
+    public function test_tiff_metadata_rejects_unknown_and_invalid_directories(): void {
+        $task = new process_images();
+        $little = "II\x2a\x00\x08\x00\x00\x00" .
+            "\x01\x00" . "\x3b\x01\x02\x00\x02\x00\x00\x00A\x00\x00\x00" . "\x00\x00\x00\x00";
+        $big = "MM\x00\x2a\x00\x00\x00\x08" .
+            "\x00\x01" . "\x01\x3b\x00\x02\x00\x00\x00\x02A\x00\x00\x00" . "\x00\x00\x00\x00";
+        $littlemetadata = $this->call_protected($task, 'tiff_metadata', [$little, true]);
+        $bigmetadata = $this->call_protected($task, 'tiff_metadata', [$big, true]);
+        $this->assertArrayHasKey(315, $littlemetadata);
+        $this->assertSame($littlemetadata, $bigmetadata);
+        $this->assertNull($this->call_protected($task, 'tiff_metadata', [substr($little, 0, 15), true]));
+        $unknown = substr_replace($little, "\xff\xff", 10, 2);
+        $this->assertNull($this->call_protected($task, 'tiff_metadata', [$unknown, true]));
+    }
+
+    public function test_tiff_metadata_loss_requires_consent(): void {
+        global $DB;
+
+        if (!class_exists('Imagick') || !\Imagick::queryFormats('TIFF')) {
+            $this->markTestSkipped('Imagick with TIFF support is required.');
+        }
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        set_config('sourceformats', 'tiff', 'tool_imageoptimizer');
+        set_config('minsizekb', 0, 'tool_imageoptimizer');
+        set_config('maxwidth', 200, 'tool_imageoptimizer');
+        set_config('maxheight', 200, 'tool_imageoptimizer');
+        set_config('quality', 80, 'tool_imageoptimizer');
+        set_config('targetformat', 'keep', 'tool_imageoptimizer');
+        unset_config('allowtiffmetadataloss', 'tool_imageoptimizer');
+
+        $image = new \Imagick();
+        $image->newImage(600, 400, new \ImagickPixel('red'), 'tiff');
+        $image->setImageCompression(\Imagick::COMPRESSION_NO);
+        $content = $image->getImageBlob();
+        $image->destroy();
+        $short = substr($content, 0, 2) === 'II' ? 'v' : 'n';
+        $long = $short === 'v' ? 'V' : 'N';
+        $oldoffset = unpack($long, substr($content, 4, 4))[1];
+        $count = unpack($short, substr($content, $oldoffset, 2))[1];
+        $entries = [];
+        for ($i = 0; $i < $count; $i++) {
+            $entries[] = substr($content, $oldoffset + 2 + $i * 12, 12);
+        }
+        if (strlen($content) % 2) {
+            $content .= "\0";
+        }
+        $offset = strlen($content);
+        $author = "Example author\0";
+        $valueoffset = $offset + 2 + ($count + 1) * 12 + 4;
+        $entries[] = pack($short, 315) . pack($short, 2) . pack($long, strlen($author)) . pack($long, $valueoffset);
+        usort($entries, static fn($a, $b) => unpack($short, substr($a, 0, 2))[1] <=> unpack($short, substr($b, 0, 2))[1]);
+        $content = substr_replace($content, pack($long, $offset), 4, 4) .
+            pack($short, $count + 1) . implode('', $entries) . pack($long, 0) . $author;
+
+        $fs = get_file_storage();
+        $file = $fs->create_file_from_string($this->file_record('author.tiff', 'image/tiff'), $content);
+        $task = new process_images();
+        ob_start();
+        $task->execute();
+        $this->assertStringContainsString('metadata could not be verified', ob_get_clean());
+        $this->assertSame($file->get_contenthash(), $fs->get_file_by_hash($file->get_pathnamehash())->get_contenthash());
+        $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $file->get_pathnamehash()]));
+
+        set_config('allowtiffmetadataloss', 1, 'tool_imageoptimizer');
+        $this->assertSame('started', process_images::start_reoptimization());
+        $this->execute_quietly($task);
+        $this->assertLessThan($file->get_filesize(), $fs->get_file_by_hash($file->get_pathnamehash())->get_filesize());
+    }
+
+    public function test_tiff_conversion_does_not_change_orientation_with_xmp(): void {
+        if (!class_exists('Imagick') || !\Imagick::queryFormats('TIFF')) {
+            $this->markTestSkipped('Imagick with TIFF support is required.');
+        }
+        $image = new \Imagick();
+        $image->newImage(200, 100, new \ImagickPixel('red'), 'tiff');
+        $image->setImageOrientation(\Imagick::ORIENTATION_RIGHTTOP);
+        $image->profileImage('xmp', '<x:xmpmeta xmlns:x="adobe:ns:meta/"></x:xmpmeta>');
+        $content = $image->getImageBlob();
+        $image->destroy();
+
+        $this->expectOutputRegex('/cannot safely convert an oriented TIFF with EXIF or XMP/');
+        $output = $this->call_protected(new process_images(), 'optimize_with_imagick', [
+            $content, 'png', 1000, 1000, 80, 'tiff',
+        ]);
+        $this->assertNull($output);
     }
 
     public function test_execute_leaves_aliases_and_their_targets_intact(): void {
@@ -1492,7 +1829,7 @@ final class process_images_test extends \advanced_testcase {
         $this->assertEquals(1, $fs->get_references_count_by_storedfile($target));
 
         $task = new process_images();
-        $task->execute();
+        $this->execute_quietly($task);
 
         // The target has an alias, so it is recorded but not replaced...
         $targetafter = $fs->get_file($usercontext->id, 'user', 'private', 0, '/', 'photo.png');
@@ -1543,7 +1880,7 @@ final class process_images_test extends \advanced_testcase {
         }
 
         \tool_imageoptimizer\course_optout::set_opted_out($optedout->id, true);
-        (new process_images())->execute();
+        $this->execute_quietly(new process_images());
 
         $this->assertFalse(
             $DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['course']->get_pathnamehash()])
@@ -1560,7 +1897,7 @@ final class process_images_test extends \advanced_testcase {
 
         // Opting back in makes the course eligible again.
         \tool_imageoptimizer\course_optout::set_opted_out($optedout->id, false);
-        (new process_images())->execute();
+        $this->execute_quietly(new process_images());
         $this->assertTrue(
             $DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['course']->get_pathnamehash()])
         );
@@ -1639,7 +1976,7 @@ final class process_images_test extends \advanced_testcase {
         // component is written directly. "core_user" must also exclude files
         // that the file storage records as "user".
         set_config('excludedcomponents', 'tool_imageoptimizer_excluded,core_user', 'tool_imageoptimizer');
-        (new process_images())->execute();
+        $this->execute_quietly(new process_images());
 
         foreach (['tool_imageoptimizer_excluded', 'user'] as $component) {
             $this->assertFalse(
@@ -1657,7 +1994,7 @@ final class process_images_test extends \advanced_testcase {
 
         // Removing a component from the list makes its files eligible again.
         set_config('excludedcomponents', 'tool_imageoptimizer_excluded', 'tool_imageoptimizer');
-        (new process_images())->execute();
+        $this->execute_quietly(new process_images());
         $this->assertTrue(
             $DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['user']->get_pathnamehash()])
         );
@@ -1709,13 +2046,82 @@ final class process_images_test extends \advanced_testcase {
         $this->assertNotFalse($draft);
 
         // Cron runs while the form is open, then the teacher saves it.
-        (new process_images())->execute();
+        $this->execute_quietly(new process_images());
         $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $draft->get_pathnamehash()]));
         file_save_draft_area_files($draftitemid, $context->id, 'mod_page', 'content', 0);
 
         $after = $fs->get_file($context->id, 'mod_page', 'content', 0, '/', 'scan.png');
         $this->assertSame($original->get_contenthash(), $after->get_contenthash());
         $this->assertSame('image/png', $after->get_mimetype());
+    }
+
+    /**
+     * Embedded images are optimized after their draft areas are saved to the course.
+     */
+    public function test_execute_optimizes_saved_label_and_section_images(): void {
+        global $DB;
+
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        set_config('minsizekb', 1, 'tool_imageoptimizer');
+        set_config('maxwidth', 800, 'tool_imageoptimizer');
+        set_config('maxheight', 600, 'tool_imageoptimizer');
+        set_config('quality', 80, 'tool_imageoptimizer');
+        set_config('targetformat', 'jpeg', 'tool_imageoptimizer');
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $label = $generator->create_module('label', ['course' => $course->id]);
+        $section = $DB->get_record('course_sections', ['course' => $course->id, 'section' => 0], '*', MUST_EXIST);
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $this->setUser($teacher);
+
+        $fs = get_file_storage();
+        $usercontext = \context_user::instance($teacher->id);
+        $image = $this->make_png(1000, 800);
+        $areas = [
+            [\context_module::instance($label->cmid)->id, 'mod_label', 'intro', 0],
+            [\context_course::instance($course->id)->id, 'course', 'section', $section->id],
+        ];
+        $task = new process_images();
+
+        foreach ($areas as [$contextid, $component, $filearea, $itemid]) {
+            $draftitemid = file_get_unused_draft_itemid();
+            $draft = $fs->create_file_from_string([
+                'contextid' => $usercontext->id,
+                'component' => 'user',
+                'filearea' => 'draft',
+                'itemid' => $draftitemid,
+                'filepath' => '/',
+                'filename' => 'screenshot test.png',
+            ], $image);
+            $url = \moodle_url::make_draftfile_url($draftitemid, '/', 'screenshot test.png')->out(false);
+
+            $this->execute_quietly($task);
+            $this->assertSame($draft->get_contenthash(), $fs->get_file_by_id($draft->get_id())->get_contenthash());
+            $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $draft->get_pathnamehash()]));
+
+            $html = file_save_draft_area_files(
+                $draftitemid,
+                $contextid,
+                $component,
+                $filearea,
+                $itemid,
+                ['subdirs' => true],
+                '<img src="' . $url . '">'
+            );
+            $this->assertStringContainsString('@@PLUGINFILE@@/screenshot%20test.png', $html);
+            $saved = $fs->get_file($contextid, $component, $filearea, $itemid, '/', 'screenshot test.png');
+            $this->assertNotFalse($saved);
+
+            $this->execute_quietly($task);
+            $optimized = $fs->get_file($contextid, $component, $filearea, $itemid, '/', 'screenshot test.png');
+            $this->assertNotFalse($optimized);
+            $this->assertLessThan($saved->get_filesize(), $optimized->get_filesize());
+            $this->assertSame('image/jpeg', $optimized->get_mimetype());
+            $this->assertTrue(
+                $DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $optimized->get_pathnamehash()])
+            );
+        }
     }
 
     /**
@@ -1750,7 +2156,7 @@ final class process_images_test extends \advanced_testcase {
                 return 2048;
             }
         };
-        $task->execute();
+        $this->execute_quietly($task);
 
         // Other small images on the site may be processed; this one must not be.
         $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $file->get_pathnamehash()]));

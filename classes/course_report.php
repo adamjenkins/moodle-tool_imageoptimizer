@@ -85,7 +85,8 @@ class course_report {
         return report::summary_from_record($DB->get_record_sql(
             "SELECT COUNT(1) AS filestracked,
                     COALESCE(SUM(CASE WHEN o.savedbytes > 0 THEN 1 ELSE 0 END), 0) AS filesoptimized,
-                    COALESCE(SUM(o.savedbytes), 0) AS savedbytes
+                    COALESCE(SUM(o.savedbytes), 0) AS savedbytes,
+                    COALESCE(AVG(CASE WHEN o.savedbytes > 0 THEN 1.0 * o.savedbytes / o.originalsize END), 0) AS avgratio
                FROM {tool_imageoptimizer_files} o
               WHERE 1 = 1 {$where}",
             $params

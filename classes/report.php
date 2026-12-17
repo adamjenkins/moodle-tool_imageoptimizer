@@ -67,7 +67,8 @@ class report {
         return self::summary_from_record($DB->get_record_sql(
             "SELECT COUNT(1) AS filestracked,
                     COALESCE(SUM(CASE WHEN savedbytes > 0 THEN 1 ELSE 0 END), 0) AS filesoptimized,
-                    COALESCE(SUM(savedbytes), 0) AS savedbytes
+                    COALESCE(SUM(savedbytes), 0) AS savedbytes,
+                    COALESCE(AVG(CASE WHEN savedbytes > 0 THEN 1.0 * savedbytes / originalsize END), 0) AS avgratio
                FROM {tool_imageoptimizer_files}"
         ));
     }
@@ -83,6 +84,8 @@ class report {
             'filestracked' => (int) $record->filestracked,
             'filesoptimized' => (int) $record->filesoptimized,
             'savedbytes' => (int) $record->savedbytes,
+            'averagebytes' => $record->filesoptimized > 0 ? (int) round($record->savedbytes / $record->filesoptimized) : 0,
+            'averagepercent' => round(100 * (float) ($record->avgratio ?? 0), 1),
         ];
     }
 
@@ -116,6 +119,8 @@ class report {
     /**
      * Adjust the cached totals by what a task run changed.
      *
+     * The average percentage is not adjusted; it is refreshed when the totals are recounted.
+     *
      * Recounts from the table instead when there is nothing cached, or the cached
      * totals are older than STATS_MAX_AGE.
      *
@@ -134,7 +139,12 @@ class report {
             'filestracked' => max(0, $stats->summary->filestracked + $tracked),
             'filesoptimized' => max(0, $stats->summary->filesoptimized + $optimized),
             'savedbytes' => max(0, $stats->summary->savedbytes + $savedbytes),
+            'averagebytes' => 0,
+            'averagepercent' => $stats->summary->averagepercent ?? 0.0,
         ];
+        $summary = $stats->summary;
+        $summary->averagebytes = $summary->filesoptimized > 0
+            ? (int) round($summary->savedbytes / $summary->filesoptimized) : 0;
         return self::store($stats, $generation);
     }
 

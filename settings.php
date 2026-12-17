@@ -78,6 +78,28 @@ if ($hassiteconfig) {
         PARAM_INT
     ));
 
+    $settings->add(new admin_setting_configmulticheckbox(
+        'tool_imageoptimizer/sourceformats',
+        get_string('settings:sourceformats', 'tool_imageoptimizer'),
+        get_string('settings:sourceformats_desc', 'tool_imageoptimizer'),
+        array_fill_keys(\tool_imageoptimizer\task\process_images::DEFAULT_SOURCE_FORMATS, 1),
+        [
+            'jpeg' => get_string('format:jpeg', 'tool_imageoptimizer'),
+            'png' => get_string('format:png', 'tool_imageoptimizer'),
+            'gif' => get_string('format:gif', 'tool_imageoptimizer'),
+            'webp' => get_string('format:webp', 'tool_imageoptimizer'),
+            'avif' => get_string('format:avif', 'tool_imageoptimizer'),
+            'tiff' => get_string('format:tiff', 'tool_imageoptimizer'),
+        ]
+    ));
+
+    $settings->add(new admin_setting_configcheckbox(
+        'tool_imageoptimizer/allowtiffmetadataloss',
+        get_string('settings:allowtiffmetadataloss', 'tool_imageoptimizer'),
+        get_string('settings:allowtiffmetadataloss_desc', 'tool_imageoptimizer'),
+        0
+    ));
+
     $settings->add(new \tool_imageoptimizer\admin\setting_excludedcomponents(
         'tool_imageoptimizer/excludedcomponents',
         get_string('settings:excludedcomponents', 'tool_imageoptimizer'),

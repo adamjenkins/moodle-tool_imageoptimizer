@@ -110,6 +110,10 @@ final class report_test extends \advanced_testcase {
 
         $html = \tool_imageoptimizer\output\report_table::scheduled_task();
         $this->assertStringContainsString(get_string('never'), $html);
+        $this->assertStringContainsString(
+            get_string('report:batchlimit', 'tool_imageoptimizer', \tool_imageoptimizer\task\process_images::BATCH_LIMIT),
+            $html
+        );
         $this->assertStringContainsString(userdate($next), $html);
         $this->assertStringContainsString('scheduledtasks.php?lastchanged=', $html);
         $this->assertStringContainsString(rawurlencode(\tool_imageoptimizer\task\process_images::class), $html);
@@ -145,6 +149,18 @@ final class report_test extends \advanced_testcase {
         $this->assertSame(3, (int) $summary->filestracked);
         $this->assertSame(1, (int) $summary->filesoptimized);
         $this->assertSame(300, (int) $summary->savedbytes);
+    }
+
+    public function test_get_summary_reports_average_saving_per_file(): void {
+        $this->resetAfterTest();
+        $this->assertSame(0, report::get_summary()->averagebytes);
+
+        $this->create_tracking_record(1, 1000, 900);
+        $this->create_tracking_record(2, 500, 500);
+        $this->create_tracking_record(3, 1000, 500);
+        $summary = report::get_summary();
+        $this->assertSame(300, $summary->averagebytes);
+        $this->assertSame(30.0, $summary->averagepercent);
     }
 
     public function test_cached_totals_drop_legacy_short_lists_when_updated(): void {
