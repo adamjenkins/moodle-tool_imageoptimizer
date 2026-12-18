@@ -2,24 +2,40 @@
 
 All notable changes to `tool_imageoptimizer` are documented here.
 
-## [Unreleased]
+## [1.8.0] - 2026-12-18
 
 ### Added
 
-- Course managers can override the default activation and source formats for
-  their course, including enabling optimization when the site default is off.
-  Course settings are included in course backups.
-- The administrator report shows each optimized file's Moodle path and, when
-  known, the original content's default `filedir` path for locating backups.
-  Original hashes were not recorded for older optimizations.
+- **Course settings** (Course > Image optimization): a course can use the site default, switch
+  optimization on, or switch it off, and can choose its own source formats. It replaces the opt-out
+  checkbox; existing opt-outs stay in effect. Thanks to Badatos (Olivier Bado-Faustin) for the
+  feature (#8).
+- Course backups carry the course's settings; a restore never switches an opted-out course back on
+  (#8, Badatos).
+- The site report shows each optimized file's Moodle path and, for files optimized from 1.8.0 on, the
+  original content's path in the default `filedir`, to locate it in a backup. Two new tracking columns
+  hold the original and optimized content hashes (#8, Badatos).
 
 ### Changed
 
-- The site activation and source format settings are defaults, not restrictions
-  on courses. Existing course opt-outs remain in effect. Administrators can
-  disable course overrides if they do not want courses to change these defaults,
-  or restrict `tool/imageoptimizer:manageoptout` by role.
-- The course activation selector shows whether the site default is enabled.
+- **The site settings are defaults, not limits.** "Enable image optimization by default" and "Default
+  source formats" apply to files outside courses and to courses that keep the site default. While
+  "Allow course image optimization settings" (formerly "Allow courses to opt out", on by default) is
+  on, anyone with `tool/imageoptimizer:manageoptout` (editing teachers and managers by default) can
+  switch optimization on for their course even when the site default is off (#8, Badatos).
+- A course can choose TIFF only when the site's default source formats include it: reading TIFF
+  widens what ImageMagick parses on the server, so it stays the administrator's choice.
+- The course log event is now "Course image optimization settings updated" and records every change
+  of a course's settings, including switching optimization on and changing formats, not only opt-outs.
+
+### Fixed
+
+- Course backups failed ("baseelementexisting") on sites where another plugin also stores a course
+  element named `settings` (for example `local_gradeheatmap`): the new element is
+  `imageoptimizer_settings`.
+- A course restore no longer fails on a backup that holds a source format or activation value this
+  version does not know; those values are dropped.
+- With TIFF off, the scheduled task no longer asks Imagick for TIFF support on every run.
 
 ## [1.7.0] - 2026-12-17
 
