@@ -116,7 +116,9 @@ class process_images extends \core\task\scheduled_task {
      * @return array [condition, parameters]
      */
     protected function source_mimetype_condition(): array {
-        return \tool_imageoptimizer\course_optout::selection_sql($this->tiff_available());
+        // Imagick is asked about TIFF only when TIFF is selected: courses cannot add it.
+        $tiff = isset(self::enabled_source_formats()['tiff']) && $this->tiff_available();
+        return \tool_imageoptimizer\course_optout::selection_sql($tiff);
     }
 
     /**
@@ -209,10 +211,7 @@ class process_images extends \core\task\scheduled_task {
         // before its header is checked, and the stored mimetype comes from the
         // file name alone, so a huge file named *.png could exhaust the memory
         // of every cron run and stop all optimization.
-        if (
-            !$this->tiff_available() &&
-            (isset(self::enabled_source_formats()['tiff']) || \tool_imageoptimizer\course_optout::any_custom_format('tiff'))
-        ) {
+        if (isset(self::enabled_source_formats()['tiff']) && !$this->tiff_available()) {
             mtrace('tool_imageoptimizer: TIFF files are deferred because Imagick with TIFF support is unavailable.');
         }
         [$mimecondition, $params] = $this->source_mimetype_condition();

@@ -193,11 +193,15 @@ Users with the `tool/imageoptimizer:manageoptout` capability (editing teachers
 and managers by default) get an *Image optimization* entry in the course
 menu. They can inherit the site activation default (shown in the form), enable or disable their
 course independently, and either inherit the default source formats or choose
-their own, including formats not enabled by default on the site. Choosing no
+their own, including formats not enabled by default on the site, except TIFF:
+a course can choose TIFF only when the site's default source formats include it,
+because reading TIFF widens what ImageMagick parses on the server. Choosing no
 formats prevents any image in that course from being selected. These choices
 apply to the course and its activities; the site-wide safety checks and component
 exclusions still apply. In particular, TIFF still requires Imagick, and possible
-metadata loss requires administrator consent.
+metadata loss requires administrator consent. Every change is logged in the
+course log ("Course image optimization settings updated"), with the new
+activation and formats.
 
 Existing opt-outs remain in effect. Files already optimized are **not**
 restored when a course is disabled. If the administrator disables "Allow course

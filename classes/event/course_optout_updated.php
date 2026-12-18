@@ -27,6 +27,8 @@ namespace tool_imageoptimizer\event;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @property-read array $other {
  *      - bool optout: whether the course is now opted out
+ *      - int|null enabled: the course's activation, 1 or 0, null for the site default (since 1.8.0)
+ *      - string|null sourceformats: the course's formats, comma-separated, null for the site default (since 1.8.0)
  * }
  */
 class course_optout_updated extends \core\event\base {
@@ -45,13 +47,25 @@ class course_optout_updated extends \core\event\base {
      * @param int $courseid
      * @param int $recordid the tool_imageoptimizer_course row
      * @param bool $optout whether the course is now opted out
+     * @param int|null $enabled the course's activation, null for the site default
+     * @param string|null $sourceformats the stored format list (",a,b,"), null for the site default
      * @return self
      */
-    public static function create_for_course(int $courseid, int $recordid, bool $optout): self {
+    public static function create_for_course(
+        int $courseid,
+        int $recordid,
+        bool $optout,
+        ?int $enabled = null,
+        ?string $sourceformats = null
+    ): self {
         return self::create([
             'context' => \context_course::instance($courseid),
             'objectid' => $recordid,
-            'other' => ['optout' => $optout],
+            'other' => [
+                'optout' => $optout,
+                'enabled' => $enabled,
+                'sourceformats' => $sourceformats === null ? null : trim($sourceformats, ','),
+            ],
         ]);
     }
 
@@ -70,8 +84,22 @@ class course_optout_updated extends \core\event\base {
      * @return string
      */
     public function get_description() {
-        $what = empty($this->other['optout']) ? 'back into' : 'out of';
-        return "The user with id '$this->userid' opted the course with id '$this->courseid' $what image optimization.";
+        // Events logged before 1.8.0 carry only "optout".
+        $enabled = $this->other['enabled'] ?? null;
+        if (!empty($this->other['optout'])) {
+            $what = "opted the course with id '$this->courseid' out of image optimization";
+        } else if ($enabled === 1) {
+            $what = "switched image optimization on for the course with id '$this->courseid'";
+        } else if (array_key_exists('enabled', $this->other)) {
+            $what = "set the course with id '$this->courseid' to the site default for image optimization";
+        } else {
+            $what = "opted the course with id '$this->courseid' back into image optimization";
+        }
+        $formats = $this->other['sourceformats'] ?? null;
+        if ($formats !== null) {
+            $what .= ', source formats: ' . ($formats === '' ? 'none' : $formats);
+        }
+        return "The user with id '$this->userid' $what.";
     }
 
     /**

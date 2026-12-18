@@ -45,7 +45,7 @@ class restore_tool_imageoptimizer_plugin extends restore_tool_plugin {
     protected function define_course_plugin_structure() {
         return [
             new restore_path_element('tool_imageoptimizer_optout', $this->get_pathfor('/optout')),
-            new restore_path_element('tool_imageoptimizer_settings', $this->get_pathfor('/settings')),
+            new restore_path_element('tool_imageoptimizer_settings', $this->get_pathfor('/imageoptimizer_settings')),
         ];
     }
 
@@ -90,10 +90,15 @@ class restore_tool_imageoptimizer_plugin extends restore_tool_plugin {
         if (!has_capability('tool/imageoptimizer:manageoptout', $context, $this->task->get_userid())) {
             return;
         }
-        $enabled = isset($data->enabled) && $data->enabled !== '' && (int) $data->enabled !== -1
+        // Values this version does not know (a backup from a later version, or an edited one) are
+        // dropped, so the rest of the restore goes on: save_settings() would throw on them.
+        $enabled = isset($data->enabled) && in_array((string) $data->enabled, ['0', '1'], true)
             ? (int) $data->enabled : null;
         $formats = isset($data->sourceformats) && $data->sourceformats !== '' && $data->sourceformats !== '-'
-            ? array_values(array_filter(explode(',', $data->sourceformats), 'strlen')) : null;
+            ? array_values(array_intersect(
+                explode(',', $data->sourceformats),
+                array_keys(\tool_imageoptimizer\task\process_images::SOURCE_FORMATS)
+            )) : null;
         $existing = \tool_imageoptimizer\course_optout::get_settings($courseid);
         if ($existing && $existing->optout) {
             $enabled = 0;

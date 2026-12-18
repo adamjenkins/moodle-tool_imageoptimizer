@@ -147,6 +147,30 @@ final class course_optout_backup_test extends \advanced_testcase {
     }
 
     /**
+     * A backup with a format or activation this version does not know (a later version, or an
+     * edited backup) restores the rest instead of failing the whole restore.
+     */
+    public function test_restore_ignores_unknown_settings_values(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $source = $this->make_course();
+        $DB->insert_record('tool_imageoptimizer_course', (object) [
+            'courseid' => $source->id,
+            'optout' => 0,
+            'enabled' => 1,
+            'sourceformats' => ',png,bmp,',
+            'timemodified' => time(),
+        ]);
+        $backupid = $this->backup((int) $source->id);
+        $newid = \restore_dbops::create_new_course('Copy', 'copy', (int) $source->category);
+        $this->restore($backupid, $newid, \backup::TARGET_NEW_COURSE);
+        $settings = course_optout::get_settings($newid);
+        $this->assertSame(1, (int) $settings->enabled);
+        $this->assertSame(',png,', $settings->sourceformats);
+    }
+
+    /**
      * Importing activities from an opted-out course into an existing course opts it out too,
      * although an import does not restore the course's own settings.
      */

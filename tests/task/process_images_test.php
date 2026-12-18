@@ -2205,10 +2205,12 @@ final class process_images_test extends \advanced_testcase {
         $othercontext = \context_course::instance($other->id);
         $DB->set_field('context', 'path', $optedoutcontext->path . '0', ['id' => $othercontext->id]);
         \tool_imageoptimizer\course_optout::set_opted_out($optedout->id, true);
+        set_config('enabled', 1, 'tool_imageoptimizer');
 
-        $exclusion = \tool_imageoptimizer\course_optout::get_exclusion_sql();
-        $sql = "SELECT ctx.id FROM {context} ctx WHERE ctx.id = :id {$exclusion}";
-        $this->assertTrue($DB->record_exists_sql($sql, ['id' => $othercontext->id]));
+        [$selection, $params] = \tool_imageoptimizer\course_optout::selection_sql(false);
+        $sql = "SELECT ctx.id FROM {context} ctx, (SELECT 'image/png' AS mimetype) f WHERE ctx.id = :id AND {$selection}";
+        $this->assertTrue($DB->record_exists_sql($sql, ['id' => $othercontext->id] + $params));
+        $this->assertFalse($DB->record_exists_sql($sql, ['id' => $optedoutcontext->id] + $params));
     }
 
     /**
@@ -2224,7 +2226,9 @@ final class process_images_test extends \advanced_testcase {
 
         set_config('allowcourseoptout', 0, 'tool_imageoptimizer');
         $this->assertFalse(\tool_imageoptimizer\course_optout::is_opted_out($course->id));
-        $this->assertSame('', \tool_imageoptimizer\course_optout::get_exclusion_sql());
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        [$selection] = \tool_imageoptimizer\course_optout::selection_sql(false);
+        $this->assertStringNotContainsString('EXISTS', $selection);
 
         set_config('allowcourseoptout', 1, 'tool_imageoptimizer');
         delete_course($course, false);
@@ -2687,6 +2691,88 @@ final class process_images_test extends \advanced_testcase {
         $this->assertFalse($events[1]->other['optout']);
         $this->assertEquals(\context_course::instance($course->id), $events[0]->get_context());
         $this->assertStringContainsString('out of', $events[0]->get_description());
+    }
+
+    /**
+     * Every change of a course's settings is logged, also switching it on or changing its formats.
+     */
+    public function test_save_settings_logs_every_change(): void {
+        $this->resetAfterTest();
+        set_config('enabled', 0, 'tool_imageoptimizer');
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $courseid = (int) $course->id;
+        $sink = $this->redirectEvents();
+
+        \tool_imageoptimizer\course_optout::save_settings($courseid, 1, null);
+        \tool_imageoptimizer\course_optout::save_settings($courseid, 1, null);
+        \tool_imageoptimizer\course_optout::save_settings($courseid, 1, ['png']);
+        \tool_imageoptimizer\course_optout::save_settings($courseid, 0, ['png']);
+        \tool_imageoptimizer\course_optout::save_settings($courseid, null, null);
+
+        $events = array_values(array_filter(
+            $sink->get_events(),
+            fn($e) => $e instanceof \tool_imageoptimizer\event\course_optout_updated
+        ));
+        $sink->close();
+        $this->assertCount(4, $events);
+        $this->assertSame(1, $events[0]->other['enabled']);
+        $this->assertNull($events[0]->other['sourceformats']);
+        $this->assertStringContainsString('switched image optimization on', $events[0]->get_description());
+        $this->assertSame('png', $events[1]->other['sourceformats']);
+        $this->assertTrue($events[2]->other['optout']);
+        $this->assertNull($events[3]->other['enabled']);
+    }
+
+    /**
+     * A course cannot choose TIFF unless the administrator enabled it for the site: TIFF widens
+     * what ImageMagick parses, a server-wide risk.
+     */
+    public function test_course_cannot_enable_tiff_without_the_site(): void {
+        $this->resetAfterTest();
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        set_config('sourceformats', 'jpeg,png', 'tool_imageoptimizer');
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $context = \context_course::instance($course->id);
+        \tool_imageoptimizer\course_optout::save_settings((int) $course->id, 1, ['png', 'tiff']);
+
+        $this->assertSame(['png'], array_keys(\tool_imageoptimizer\course_optout::formats_for_context($context->id)));
+        [$sql, $params] = \tool_imageoptimizer\course_optout::selection_sql(true);
+        $this->assertNotContains('image/tiff', $params);
+
+        set_config('sourceformats', 'jpeg,png,tiff', 'tool_imageoptimizer');
+        $this->assertSame(
+            ['png', 'tiff'],
+            array_keys(\tool_imageoptimizer\course_optout::formats_for_context($context->id))
+        );
+        [$sql, $params] = \tool_imageoptimizer\course_optout::selection_sql(true);
+        $this->assertContains('image/tiff', $params);
+    }
+
+    /**
+     * With TIFF selected nowhere, a run does not ask Imagick for its TIFF support.
+     */
+    public function test_tiff_support_is_not_queried_when_tiff_is_off(): void {
+        $this->resetAfterTest();
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        set_config('allowmetadataloss', 1, 'tool_imageoptimizer');
+        set_config('sourceformats', 'jpeg,png', 'tool_imageoptimizer');
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        \tool_imageoptimizer\course_optout::save_settings((int) $course->id, 1, ['png']);
+        $task = new class extends process_images {
+            /** @var int TIFF support queries */
+            public int $queries = 0;
+
+            /**
+             * Count the query.
+             * @return bool
+             */
+            protected function tiff_available(): bool {
+                $this->queries++;
+                return false;
+            }
+        };
+        $this->execute_quietly($task);
+        $this->assertSame(0, $task->queries);
     }
 
     /**

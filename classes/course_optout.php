@@ -60,7 +60,6 @@ class course_optout {
             $formats = array_values(array_intersect($known, $formats));
         }
         $record = self::get_settings($courseid);
-        $wasoptedout = $record && (bool) $record->optout;
         $values = (object) [
             'courseid' => $courseid,
             'optout' => (int) ($enabled === 0),
@@ -69,17 +68,24 @@ class course_optout {
             'timemodified' => time(),
         ];
         if ($record) {
+            // Every change is logged: switching a course on lets the next run replace its originals.
+            $changed = (int) $record->optout !== $values->optout
+                || ($record->enabled === null ? null : (int) $record->enabled) !== $enabled
+                || $record->sourceformats !== $values->sourceformats;
             $values->id = $record->id;
             $DB->update_record(self::TABLE, $values);
             $recordid = (int) $record->id;
         } else {
+            $changed = $values->optout || $enabled !== null || $formats !== null;
             $recordid = (int) $DB->insert_record(self::TABLE, $values);
         }
-        if ($wasoptedout !== (bool) $values->optout) {
+        if ($changed) {
             \tool_imageoptimizer\event\course_optout_updated::create_for_course(
                 $courseid,
                 $recordid,
-                (bool) $values->optout
+                (bool) $values->optout,
+                $enabled,
+                $values->sourceformats
             )->trigger();
         }
     }
@@ -99,10 +105,15 @@ class course_optout {
         $coursecontext = $context->get_course_context(false);
         $record = $coursecontext ? self::get_settings($coursecontext->instanceid) : null;
         if ($record && $record->sourceformats !== null) {
+            $sitetiff = isset($formats['tiff']);
             $formats = array_intersect_key(
                 \tool_imageoptimizer\task\process_images::SOURCE_FORMATS,
                 array_flip(explode(',', $record->sourceformats))
             );
+            // TIFF widens what ImageMagick parses on the server: only the administrator turns it on.
+            if (!$sitetiff) {
+                unset($formats['tiff']);
+            }
         }
         return $formats;
     }
@@ -115,21 +126,6 @@ class course_optout {
     public static function any_explicitly_enabled(): bool {
         global $DB;
         return self::is_allowed() && $DB->record_exists(self::TABLE, ['enabled' => 1]);
-    }
-
-    /**
-     * Whether a course explicitly selected a source format.
-     *
-     * @param string $format source format key
-     * @return bool
-     */
-    public static function any_custom_format(string $format): bool {
-        global $DB;
-        if (!self::is_allowed() || !isset(\tool_imageoptimizer\task\process_images::SOURCE_FORMATS[$format])) {
-            return false;
-        }
-        $condition = $DB->sql_like('sourceformats', ':format', true, true);
-        return $DB->record_exists_select(self::TABLE, $condition, ['format' => '%,' . $format . ',%']);
     }
 
     /**
@@ -156,7 +152,8 @@ class course_optout {
         $conditions = [];
         $params = [];
         foreach (\tool_imageoptimizer\task\process_images::SOURCE_FORMATS as $key => $format) {
-            if ($key === 'tiff' && !$tiffavailable) {
+            // A course may choose TIFF only when the site enables it (formats_for_context()).
+            if ($key === 'tiff' && (!$tiffavailable || !isset($defaults['tiff']))) {
                 continue;
             }
             $defaultformat = isset($defaults[$key]);
@@ -218,6 +215,7 @@ class course_optout {
     public static function set_opted_out(int $courseid, bool $optout): void {
         global $DB;
         $record = $DB->get_record(self::TABLE, ['courseid' => $courseid]);
+        $formats = null;
         if ($record) {
             if ((bool) $record->optout === $optout && $record->enabled === null) {
                 return;
@@ -227,6 +225,7 @@ class course_optout {
             $record->timemodified = time();
             $DB->update_record(self::TABLE, $record);
             $recordid = (int) $record->id;
+            $formats = $record->sourceformats;
         } else if ($optout) {
             $recordid = (int) $DB->insert_record(self::TABLE, (object) [
                 'courseid' => $courseid,
@@ -236,28 +235,8 @@ class course_optout {
         } else {
             return;
         }
-        \tool_imageoptimizer\event\course_optout_updated::create_for_course($courseid, $recordid, $optout)->trigger();
-    }
-
-    /**
-     * SQL condition excluding the files of opted-out courses (the course context and
-     * everything below it). The query must join the file's context as "ctx".
-     *
-     * @return string empty when nothing has to be excluded
-     */
-    public static function get_exclusion_sql(): string {
-        global $DB;
-        if (!self::is_allowed() || !$DB->record_exists(self::TABLE, ['optout' => 1])) {
-            return '';
-        }
-        $prefix = $DB->sql_concat('cctx.path', "'/'");
-        $descendant = $DB->sql_substr('ctx.path', 1, $DB->sql_length($prefix));
-        return "AND NOT EXISTS (
-                    SELECT 1
-                      FROM {" . self::TABLE . "} oc
-                      JOIN {context} cctx ON cctx.instanceid = oc.courseid AND cctx.contextlevel = " . CONTEXT_COURSE . "
-                     WHERE oc.optout = 1 AND (ctx.id = cctx.id OR {$descendant} = {$prefix})
-                )";
+        \tool_imageoptimizer\event\course_optout_updated::create_for_course($courseid, $recordid, $optout, null, $formats)
+            ->trigger();
     }
 
     /**

@@ -73,7 +73,9 @@ class backup_tool_imageoptimizer_plugin extends backup_tool_plugin {
             [backup::VAR_COURSEID]
         );
         if ($includesettings) {
-            $settings = new backup_nested_element('settings', null, ['enabled', 'sourceformats']);
+            // Element names must be unique in the whole course structure, other plugins included:
+            // a bare "settings" clashes with local_gradeheatmap's and breaks every course backup.
+            $settings = new backup_nested_element('imageoptimizer_settings', null, ['enabled', 'sourceformats']);
             $wrapper->add_child($settings);
             $settings->set_source_sql(
                 "SELECT COALESCE(enabled, -1) AS enabled, COALESCE(sourceformats, '-') AS sourceformats

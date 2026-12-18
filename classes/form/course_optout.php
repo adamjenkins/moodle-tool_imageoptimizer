@@ -42,7 +42,12 @@ class course_optout extends \moodleform {
         ]);
         $mform->setType('enabled', PARAM_INT);
         $mform->addElement('advcheckbox', 'customformats', get_string('course:customformats', 'tool_imageoptimizer'));
+        $sitetiff = isset(\tool_imageoptimizer\task\process_images::enabled_source_formats()['tiff']);
         foreach (array_keys(\tool_imageoptimizer\task\process_images::SOURCE_FORMATS) as $format) {
+            if ($format === 'tiff' && !$sitetiff) {
+                // TIFF widens what ImageMagick parses on the server: only the administrator turns it on.
+                continue;
+            }
             $name = 'format_' . $format;
             $mform->addElement('advcheckbox', $name, get_string('format:' . $format, 'tool_imageoptimizer'));
             $mform->disabledIf($name, 'customformats', 'notchecked');
