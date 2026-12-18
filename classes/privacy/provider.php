@@ -52,6 +52,8 @@ class provider implements
             [
                 'userid'        => 'privacy:metadata:tool_imageoptimizer_files:userid',
                 'pathnamehash'  => 'privacy:metadata:tool_imageoptimizer_files:pathnamehash',
+                'originalhash'  => 'privacy:metadata:tool_imageoptimizer_files:originalhash',
+                'optimizedhash' => 'privacy:metadata:tool_imageoptimizer_files:optimizedhash',
                 'filename'      => 'privacy:metadata:tool_imageoptimizer_files:filename',
                 'originalsize'  => 'privacy:metadata:tool_imageoptimizer_files:originalsize',
                 'optimizedsize' => 'privacy:metadata:tool_imageoptimizer_files:optimizedsize',
@@ -117,6 +119,8 @@ class provider implements
                 return [
                     'filename'      => $record->filename,
                     'pathnamehash'  => $record->pathnamehash,
+                    'originalhash'  => $record->originalhash,
+                    'optimizedhash' => $record->optimizedhash,
                     'originalsize'  => $record->originalsize,
                     'optimizedsize' => $record->optimizedsize,
                     'timeprocessed' => $datetime,

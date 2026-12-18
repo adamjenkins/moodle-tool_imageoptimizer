@@ -115,7 +115,6 @@ if (
     echo $OUTPUT->notification(get_string('report:noavif', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_WARNING);
 }
 if (
-    get_config('tool_imageoptimizer', 'enabled') &&
     get_config('tool_imageoptimizer', 'suspended') &&
     !get_config('tool_imageoptimizer', 'allowmetadataloss')
 ) {

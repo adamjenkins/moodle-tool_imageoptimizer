@@ -100,5 +100,31 @@ function xmldb_tool_imageoptimizer_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121500, 'tool', 'imageoptimizer');
     }
 
+    if ($oldversion < 2026121800) {
+        $table = new xmldb_table('tool_imageoptimizer_files');
+        $field = new xmldb_field('originalhash', XMLDB_TYPE_CHAR, '40', null, null, null, null, 'pathnamehash');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $field = new xmldb_field('optimizedhash', XMLDB_TYPE_CHAR, '40', null, null, null, null, 'originalhash');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_plugin_savepoint(true, 2026121800, 'tool', 'imageoptimizer');
+    }
+
+    if ($oldversion < 2026121801) {
+        $table = new xmldb_table('tool_imageoptimizer_course');
+        $field = new xmldb_field('enabled', XMLDB_TYPE_INTEGER, '1', null, null, null, null, 'optout');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $field = new xmldb_field('sourceformats', XMLDB_TYPE_CHAR, '100', null, null, null, null, 'enabled');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_plugin_savepoint(true, 2026121801, 'tool', 'imageoptimizer');
+    }
+
     return true;
 }

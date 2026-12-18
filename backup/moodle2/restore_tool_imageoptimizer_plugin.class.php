@@ -27,12 +27,11 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->dirroot . '/backup/moodle2/restore_tool_plugin.class.php');
 
 /**
- * Opts the restored-into course out when the backup's course was opted out.
+ * Restores course settings and preserves opt-outs when restoring or importing.
  *
- * This only ever turns the opt-out on, never off: restoring or importing from an opted-out
- * course opts the target out too, and restoring a backup without the flag (an older backup, or
- * one from a site without this plugin) leaves the target's own setting as it is. Keeping
- * originals is the safe side: optimizing cannot be undone, skipping it can.
+ * Restoring or importing from an opted-out course opts the target out too, and
+ * restoring a backup without settings leaves the target's own setting as it is.
+ * Existing opt-outs are never cleared by restored settings.
  *
  * The opt-out is applied only when the user running the restore holds
  * tool/imageoptimizer:manageoptout in the target course, the same capability course.php checks.
@@ -44,7 +43,10 @@ class restore_tool_imageoptimizer_plugin extends restore_tool_plugin {
      * @return restore_path_element[]
      */
     protected function define_course_plugin_structure() {
-        return [new restore_path_element('tool_imageoptimizer_optout', $this->get_pathfor('/optout'))];
+        return [
+            new restore_path_element('tool_imageoptimizer_optout', $this->get_pathfor('/optout')),
+            new restore_path_element('tool_imageoptimizer_settings', $this->get_pathfor('/settings')),
+        ];
     }
 
     /**
@@ -74,5 +76,28 @@ class restore_tool_imageoptimizer_plugin extends restore_tool_plugin {
             return;
         }
         \tool_imageoptimizer\course_optout::set_opted_out($courseid, true);
+    }
+
+    /**
+     * Restore course settings without enabling an already opted-out target.
+     *
+     * @param array|stdClass $data saved settings
+     */
+    public function process_tool_imageoptimizer_settings($data) {
+        $data = (object) $data;
+        $courseid = (int) $this->task->get_courseid();
+        $context = \context_course::instance($courseid);
+        if (!has_capability('tool/imageoptimizer:manageoptout', $context, $this->task->get_userid())) {
+            return;
+        }
+        $enabled = isset($data->enabled) && $data->enabled !== '' && (int) $data->enabled !== -1
+            ? (int) $data->enabled : null;
+        $formats = isset($data->sourceformats) && $data->sourceformats !== '' && $data->sourceformats !== '-'
+            ? array_values(array_filter(explode(',', $data->sourceformats), 'strlen')) : null;
+        $existing = \tool_imageoptimizer\course_optout::get_settings($courseid);
+        if ($existing && $existing->optout) {
+            $enabled = 0;
+        }
+        \tool_imageoptimizer\course_optout::save_settings($courseid, $enabled, $formats);
     }
 }

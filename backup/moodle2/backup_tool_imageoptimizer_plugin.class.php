@@ -32,7 +32,7 @@ require_once($CFG->dirroot . '/backup/moodle2/backup_tool_plugin.class.php');
  * The flag goes into course.xml and into each activity's module.xml. A restore into an existing
  * course (an import) reads course.xml only when the course configuration is overwritten, but it
  * always reads the activities, so the flag on each activity carries the opt-out across an import.
- * Only an opted-out course writes anything: a backup of any other course is unchanged.
+ * The course element also carries explicit course settings, without copying them on activity imports.
  *
  * A site without this plugin ignores the flag: a restore reads only the paths that installed
  * plugins ask for.
@@ -44,7 +44,7 @@ class backup_tool_imageoptimizer_plugin extends backup_tool_plugin {
      * @return backup_plugin_element
      */
     protected function define_course_plugin_structure() {
-        return $this->define_optout();
+        return $this->define_optout(true);
     }
 
     /**
@@ -59,9 +59,10 @@ class backup_tool_imageoptimizer_plugin extends backup_tool_plugin {
     /**
      * The opt-out element, filled only when the backed-up course is opted out.
      *
+     * @param bool $includesettings include course-level settings
      * @return backup_plugin_element
      */
-    protected function define_optout() {
+    protected function define_optout(bool $includesettings = false) {
         $plugin = $this->get_plugin_element();
         $wrapper = new backup_nested_element($this->get_recommended_name());
         $optout = new backup_nested_element('optout', null, ['optout']);
@@ -71,6 +72,16 @@ class backup_tool_imageoptimizer_plugin extends backup_tool_plugin {
             'SELECT optout FROM {tool_imageoptimizer_course} WHERE courseid = ? AND optout = 1',
             [backup::VAR_COURSEID]
         );
+        if ($includesettings) {
+            $settings = new backup_nested_element('settings', null, ['enabled', 'sourceformats']);
+            $wrapper->add_child($settings);
+            $settings->set_source_sql(
+                "SELECT COALESCE(enabled, -1) AS enabled, COALESCE(sourceformats, '-') AS sourceformats
+                   FROM {tool_imageoptimizer_course}
+                  WHERE courseid = ? AND (enabled IS NOT NULL OR sourceformats IS NOT NULL)",
+                [backup::VAR_COURSEID]
+            );
+        }
         return $plugin;
     }
 }

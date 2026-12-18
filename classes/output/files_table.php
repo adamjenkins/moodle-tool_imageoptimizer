@@ -61,18 +61,27 @@ class files_table extends \table_sql {
         $this->coursecontext = $coursecontext;
         $this->total = $total;
 
-        $this->define_columns(['filename', 'context', 'originalsize', 'optimizedsize', 'savedbytes', 'timeprocessed']);
-        $this->define_headers([
+        $columns = ['filename', 'context', 'originalsize', 'optimizedsize', 'savedbytes', 'timeprocessed'];
+        $headers = [
             get_string('report:filename', 'tool_imageoptimizer'),
             get_string('report:context', 'tool_imageoptimizer'),
             get_string('report:originalsize', 'tool_imageoptimizer'),
             get_string('report:optimizedsize', 'tool_imageoptimizer'),
             get_string('report:savedspace', 'tool_imageoptimizer'),
             get_string('report:processed', 'tool_imageoptimizer'),
-        ]);
+        ];
+        if (!$coursecontext) {
+            $columns[] = 'backuppath';
+            $headers[] = get_string('report:backuppath', 'tool_imageoptimizer');
+        }
+        $this->define_columns($columns);
+        $this->define_headers($headers);
         $this->define_baseurl($baseurl);
         $this->sortable(true, 'timeprocessed', SORT_DESC);
         $this->no_sorting('context');
+        if (!$coursecontext) {
+            $this->no_sorting('backuppath');
+        }
         if (!$coursecontext) {
             // Site-wide, only indexed columns sort: any other would sort the whole
             // tracking table on every page view. A course's list is small enough.
@@ -112,6 +121,25 @@ class files_table extends \table_sql {
      */
     public function col_filename($row) {
         return report_table::filename($row);
+    }
+
+    /**
+     * Moodle file identity and, when known, the original content's default filedir path.
+     *
+     * @param \stdClass $row report row
+     * @return string
+     */
+    public function col_backuppath($row) {
+        if (empty($row->fileid)) {
+            return get_string('report:contextunavailable', 'tool_imageoptimizer');
+        }
+        $logical = "/{$row->contextid}/{$row->component}/{$row->filearea}/{$row->itemid}" .
+            $row->filepath . $row->filename;
+        $original = empty($row->originalhash)
+            ? get_string('report:originalpathunknown', 'tool_imageoptimizer')
+            : 'filedir/' . substr($row->originalhash, 0, 2) . '/' . substr($row->originalhash, 2, 2) .
+                '/' . $row->originalhash;
+        return s($logical) . \html_writer::empty_tag('br') . s($original);
     }
 
     /**
