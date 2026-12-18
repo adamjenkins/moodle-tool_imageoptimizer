@@ -207,6 +207,13 @@ managers can enable optimization even when the site default is off. Disable it
 if that is not desired. To stop all image optimization, disable the scheduled
 task or disable course overrides and set the site default to off.
 
+To prevent editing teachers from changing course settings while retaining access
+for managers, remove `tool/imageoptimizer:manageoptout` from the editing teacher
+role. Check other assigned roles too: an allowed role may still grant the
+capability. Removing the capability prevents further changes but does not clear
+existing course choices. Disabling the site setting instead ignores all existing
+choices, including opt-outs; they take effect again if it is re-enabled.
+
 Course settings are included in course backups and restored by users with
 `tool/imageoptimizer:manageoptout`. Importing activities does not copy format or
 activation overrides, but continues to apply a source course's opt-out to the

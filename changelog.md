@@ -17,7 +17,8 @@ All notable changes to `tool_imageoptimizer` are documented here.
 
 - The site activation and source format settings are defaults, not restrictions
   on courses. Existing course opt-outs remain in effect. Administrators can
-  disable course overrides if they do not want courses to change these defaults.
+  disable course overrides if they do not want courses to change these defaults,
+  or restrict `tool/imageoptimizer:manageoptout` by role.
 
 ## [1.7.0] - 2026-12-17
 
