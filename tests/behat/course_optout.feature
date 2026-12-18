@@ -19,19 +19,37 @@ Feature: Teachers can opt a course out of image optimization
       | teacher2 | C1     | teacher        |
       | student1 | C1     | student        |
 
-  Scenario: A teacher opts the course out and back in, also while optimization is off
+  Scenario: A teacher enables a course and chooses formats when the site default is off
     Given the following config values are set as admin:
       | enabled | 0 | tool_imageoptimizer |
     And I am on the "C1" "Course" page logged in as "teacher1"
     When I navigate to "Image optimization" in current page administration
-    Then I should see "Image optimization is currently switched off on this site."
-    And I set the field "Do not optimize the images of this course" to "1"
+    Then I set the field "Optimize images in this course" to "Use the site default (No)"
+    And the field "Optimize images in this course" matches value "-1"
+    And I set the field "Optimize images in this course" to "Yes"
+    And I set the field "Choose formats for this course instead of the site defaults" to "1"
+    And I set the field "PNG" to "1"
     And I press "Save changes"
     And I should see "Changes saved"
-    And the field "Do not optimize the images of this course" matches value "1"
-    And I set the field "Do not optimize the images of this course" to "0"
+    And the field "Optimize images in this course" matches value "1"
+    And the field "PNG" matches value "1"
+    And I set the field "Optimize images in this course" to "Use the site default (No)"
     And I press "Save changes"
-    And the field "Do not optimize the images of this course" matches value "0"
+    And the field "Optimize images in this course" matches value "-1"
+
+  Scenario: The inherited activation choice shows the current site default
+    Given the following config values are set as admin:
+      | enabled | 1 | tool_imageoptimizer |
+    And I am on the "C1" "Course" page logged in as "teacher1"
+    When I navigate to "Image optimization" in current page administration
+    Then I set the field "Optimize images in this course" to "Use the site default (Yes)"
+    And the field "Optimize images in this course" matches value "-1"
+    And I set the field "Optimize images in this course" to "No"
+    And I press "Save changes"
+    And the field "Optimize images in this course" matches value "0"
+    When I set the field "Optimize images in this course" to "Use the site default (Yes)"
+    And I press "Save changes"
+    Then the field "Optimize images in this course" matches value "-1"
 
   Scenario: A student cannot reach the opt-out page
     Given I am on the "C1" "Course" page logged in as "student1"
@@ -43,8 +61,8 @@ Feature: Teachers can opt a course out of image optimization
     And I am on the "C1" "Course" page logged in as "teacher1"
     When I navigate to "Image optimization" in current page administration
     Then I should see "Course image optimization report"
-    And I should see "The administrator did not allow courses to opt out of image optimization."
-    And "Do not optimize the images of this course" "field" should not exist
+    And I should see "The administrator did not allow courses to change image optimization settings."
+    And "Optimize images in this course" "field" should not exist
 
   Scenario: The course report can be disabled without disabling the opt-out
     Given the following config values are set as admin:
@@ -53,7 +71,7 @@ Feature: Teachers can opt a course out of image optimization
     When I navigate to "Image optimization" in current page administration
     Then I should not see "Course image optimization report"
     And "Download this list (CSV)" "link" should not exist
-    And "Do not optimize the images of this course" "field" should exist
+    And "Optimize images in this course" "field" should exist
 
   Scenario: A previously displayed CSV link cannot be used after the report is disabled
     Given the following config values are set as admin:
@@ -104,17 +122,17 @@ Feature: Teachers can opt a course out of image optimization
   Scenario: Nothing is saved once the administrator disallows opt-outs
     Given I am on the "C1" "Course" page logged in as "teacher1"
     And I navigate to "Image optimization" in current page administration
-    And I set the field "Do not optimize the images of this course" to "1"
+    And I set the field "Optimize images in this course" to "No"
     And the following config values are set as admin:
       | allowcourseoptout | 0 | tool_imageoptimizer |
     When I press "Save changes"
-    Then I should see "The administrator did not allow courses to opt out of image optimization."
+    Then I should see "The administrator did not allow courses to change image optimization settings."
     And I should not see "Changes saved"
     And the following config values are set as admin:
       | allowcourseoptout | 1 | tool_imageoptimizer |
     And I am on the "C1" "Course" page
     And I navigate to "Image optimization" in current page administration
-    And the field "Do not optimize the images of this course" matches value "0"
+    And the field "Optimize images in this course" matches value "-1"
 
   Scenario: A non-editing teacher sees the course report but cannot opt the course out
     Given I am on the "C1" "Course" page logged in as "teacher2"
@@ -123,5 +141,5 @@ Feature: Teachers can opt a course out of image optimization
     And I should see "Optimized files"
     And I should not see "Top 5 files by space saved"
     And I should not see "Five most recent optimizations"
-    And "Do not optimize the images of this course" "field" should not exist
-    And I should not see "The administrator did not allow courses to opt out of image optimization."
+    And "Optimize images in this course" "field" should not exist
+    And I should not see "The administrator did not allow courses to change image optimization settings."

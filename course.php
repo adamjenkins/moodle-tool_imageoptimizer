@@ -74,7 +74,20 @@ if ($canmanage && course_optout::is_allowed()) {
     if ($form->is_cancelled()) {
         redirect(new moodle_url('/course/view.php', ['id' => $courseid]));
     } else if ($data = $form->get_data()) {
-        course_optout::set_opted_out($courseid, !empty($data->optout));
+        $enabled = (int) $data->enabled;
+        if (!in_array($enabled, [-1, 0, 1], true)) {
+            throw new invalid_parameter_exception('Invalid course activation setting');
+        }
+        $formats = null;
+        if (!empty($data->customformats)) {
+            $formats = [];
+            foreach (array_keys(\tool_imageoptimizer\task\process_images::SOURCE_FORMATS) as $format) {
+                if (!empty($data->{'format_' . $format})) {
+                    $formats[] = $format;
+                }
+            }
+        }
+        course_optout::save_settings($courseid, $enabled === -1 ? null : $enabled, $formats);
         redirect($url, get_string('changessaved'), null, \core\output\notification::NOTIFY_SUCCESS);
     }
 }
@@ -82,13 +95,20 @@ if ($canmanage && course_optout::is_allowed()) {
 echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('nav:course', 'tool_imageoptimizer'));
 if ($canmanage) {
-    if (!get_config('tool_imageoptimizer', 'enabled')) {
-        // The choice is kept and applies once the administrator switches optimization on.
-        echo $OUTPUT->notification(get_string('course:disabled', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_INFO);
-    }
     if ($form) {
         echo html_writer::tag('p', get_string('course:intro', 'tool_imageoptimizer'));
-        $form->set_data(['optout' => (int) course_optout::is_opted_out($courseid)]);
+        $record = course_optout::get_settings($courseid);
+        $enabled = $record && $record->enabled !== null ? (int) $record->enabled
+            : ($record && $record->optout ? 0 : -1);
+        $customformats = $record && $record->sourceformats !== null;
+        $formats = $customformats
+            ? explode(',', $record->sourceformats)
+            : array_keys(\tool_imageoptimizer\task\process_images::enabled_source_formats());
+        $values = ['enabled' => $enabled, 'customformats' => (int) $customformats];
+        foreach (array_keys(\tool_imageoptimizer\task\process_images::SOURCE_FORMATS) as $format) {
+            $values['format_' . $format] = (int) in_array($format, $formats, true);
+        }
+        $form->set_data($values);
         $form->display();
     } else {
         echo $OUTPUT->notification(get_string('course:notallowed', 'tool_imageoptimizer'), \core\output\notification::NOTIFY_INFO);

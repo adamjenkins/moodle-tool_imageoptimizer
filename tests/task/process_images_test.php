@@ -734,6 +734,7 @@ final class process_images_test extends \advanced_testcase {
 
     public function test_reoptimization_skips_already_shrunk_images_unless_asked(): void {
         $this->resetAfterTest();
+        set_config('enabled', 1, 'tool_imageoptimizer');
         set_config('maxwidth', 150, 'tool_imageoptimizer');
         set_config('maxheight', 150, 'tool_imageoptimizer');
         set_config('quality', 70, 'tool_imageoptimizer');
@@ -1160,6 +1161,7 @@ final class process_images_test extends \advanced_testcase {
         ];
         $original = $fs->create_file_from_string($filerecord, $this->make_png(2000, 1500));
         $originalsize = $original->get_filesize();
+        $originalhash = $original->get_contenthash();
 
         $task = new process_images();
         $this->execute_quietly($task);
@@ -1183,6 +1185,8 @@ final class process_images_test extends \advanced_testcase {
         $this->assertSame('photo.png', $tracking->filename);
         $this->assertSame((int) $originalsize, (int) $tracking->originalsize);
         $this->assertSame((int) $optimized->get_filesize(), (int) $tracking->optimizedsize);
+        $this->assertSame($originalhash, $tracking->originalhash);
+        $this->assertSame($optimized->get_contenthash(), $tracking->optimizedhash);
     }
 
     public function test_execute_does_not_reprocess_tracked_files(): void {
@@ -2094,6 +2098,97 @@ final class process_images_test extends \advanced_testcase {
         $this->assertTrue(
             $DB->record_exists('tool_imageoptimizer_files', ['pathnamehash' => $files['module']->get_pathnamehash()])
         );
+    }
+
+    public function test_course_activation_and_formats_override_site_defaults(): void {
+        global $DB;
+        $this->resetAfterTest();
+        set_config('enabled', 0, 'tool_imageoptimizer');
+        set_config('allowcourseoptout', 1, 'tool_imageoptimizer');
+        set_config('sourceformats', 'jpeg', 'tool_imageoptimizer');
+        set_config('minsizekb', 1, 'tool_imageoptimizer');
+        $course = $this->getDataGenerator()->create_course();
+        $other = $this->getDataGenerator()->create_course();
+        $page = $this->getDataGenerator()->create_module('page', ['course' => $course->id]);
+        $fs = get_file_storage();
+        $content = $this->make_png(2000, 1500);
+        $files = [];
+        $contexts = [
+            'course' => \context_course::instance($course->id),
+            'module' => \context_module::instance($page->cmid),
+            'other' => \context_course::instance($other->id),
+            'site' => \context_system::instance(),
+        ];
+        foreach ($contexts as $key => $context) {
+            $files[$key] = $fs->create_file_from_string([
+                'contextid' => $context->id,
+                'component' => 'tool_imageoptimizer_test',
+                'filearea' => 'test',
+                'itemid' => 0,
+                'filepath' => '/',
+                'filename' => $key . '.png',
+            ], $content);
+        }
+        \tool_imageoptimizer\course_optout::save_settings((int) $course->id, 1, ['png']);
+        $this->execute_quietly(new process_images());
+        foreach (['course', 'module'] as $key) {
+            $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', [
+                'pathnamehash' => $files[$key]->get_pathnamehash(),
+            ]));
+        }
+        foreach (['other', 'site'] as $key) {
+            $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', [
+                'pathnamehash' => $files[$key]->get_pathnamehash(),
+            ]));
+        }
+
+        $after = $fs->get_file_by_hash($files['course']->get_pathnamehash());
+        set_config('maxwidth', 50, 'tool_imageoptimizer');
+        set_config('maxheight', 50, 'tool_imageoptimizer');
+        \tool_imageoptimizer\course_optout::save_settings((int) $course->id, 1, []);
+        $this->assertSame([], \tool_imageoptimizer\course_optout::formats_for_context($files['course']->get_contextid()));
+        $this->assertSame('started', process_images::start_reoptimization(true));
+        $this->execute_quietly(new process_images());
+        $this->assertSame(
+            $after->get_contenthash(),
+            $fs->get_file_by_hash($files['course']->get_pathnamehash())->get_contenthash()
+        );
+        \tool_imageoptimizer\course_optout::save_settings((int) $course->id, 1, ['png']);
+        $this->assertSame('started', process_images::start_reoptimization(true));
+        $this->execute_quietly(new process_images());
+        $this->assertNotSame(
+            $after->get_contenthash(),
+            $fs->get_file_by_hash($files['course']->get_pathnamehash())->get_contenthash()
+        );
+        \tool_imageoptimizer\course_optout::save_settings((int) $course->id, null, null);
+        $this->assertSame(
+            ['jpeg'],
+            array_keys(\tool_imageoptimizer\course_optout::formats_for_context($files['course']->get_contextid()))
+        );
+
+        set_config('enabled', 1, 'tool_imageoptimizer');
+        set_config('sourceformats', 'png', 'tool_imageoptimizer');
+        $disabledfile = $fs->create_file_from_string([
+            'contextid' => $files['course']->get_contextid(),
+            'component' => 'tool_imageoptimizer_test',
+            'filearea' => 'test',
+            'itemid' => 0,
+            'filepath' => '/',
+            'filename' => 'disabled.png',
+        ], $content);
+        \tool_imageoptimizer\course_optout::save_settings((int) $course->id, 0, null);
+        $this->execute_quietly(new process_images());
+        $this->assertFalse($DB->record_exists('tool_imageoptimizer_files', [
+            'pathnamehash' => $disabledfile->get_pathnamehash(),
+        ]));
+        $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', [
+            'pathnamehash' => $files['other']->get_pathnamehash(),
+        ]));
+        set_config('allowcourseoptout', 0, 'tool_imageoptimizer');
+        $this->execute_quietly(new process_images());
+        $this->assertTrue($DB->record_exists('tool_imageoptimizer_files', [
+            'pathnamehash' => $disabledfile->get_pathnamehash(),
+        ]));
     }
 
     /**

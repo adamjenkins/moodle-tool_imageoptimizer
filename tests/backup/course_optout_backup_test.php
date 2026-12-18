@@ -107,6 +107,45 @@ final class course_optout_backup_test extends \advanced_testcase {
         $this->assertTrue(course_optout::is_opted_out($newid));
     }
 
+    public function test_restore_to_new_course_keeps_course_settings(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $source = $this->make_course();
+        course_optout::save_settings((int) $source->id, 1, ['png']);
+        $backupid = $this->backup((int) $source->id);
+        $newid = \restore_dbops::create_new_course('Copy', 'copy', (int) $source->category);
+        $this->restore($backupid, $newid, \backup::TARGET_NEW_COURSE);
+        $settings = course_optout::get_settings($newid);
+        $this->assertSame(1, (int) $settings->enabled);
+        $this->assertSame(',png,', $settings->sourceformats);
+    }
+
+    public function test_restore_keeps_empty_format_override_and_inherited_activation(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $source = $this->make_course();
+        course_optout::save_settings((int) $source->id, null, []);
+        $backupid = $this->backup((int) $source->id);
+        $newid = \restore_dbops::create_new_course('Copy', 'copy', (int) $source->category);
+        $this->restore($backupid, $newid, \backup::TARGET_NEW_COURSE);
+        $settings = course_optout::get_settings($newid);
+        $this->assertNull($settings->enabled);
+        $this->assertSame(',,', $settings->sourceformats);
+    }
+
+    public function test_restore_keeps_inherited_formats(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $source = $this->make_course();
+        course_optout::save_settings((int) $source->id, 1, null);
+        $backupid = $this->backup((int) $source->id);
+        $newid = \restore_dbops::create_new_course('Copy', 'copy', (int) $source->category);
+        $this->restore($backupid, $newid, \backup::TARGET_NEW_COURSE);
+        $settings = course_optout::get_settings($newid);
+        $this->assertSame(1, (int) $settings->enabled);
+        $this->assertNull($settings->sourceformats);
+    }
+
     /**
      * Importing activities from an opted-out course into an existing course opts it out too,
      * although an import does not restore the course's own settings.

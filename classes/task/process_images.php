@@ -116,18 +116,7 @@ class process_images extends \core\task\scheduled_task {
      * @return array [condition, parameters]
      */
     protected function source_mimetype_condition(): array {
-        global $DB;
-
-        $formats = self::enabled_source_formats();
-        if (isset($formats['tiff']) && !$this->tiff_available()) {
-            unset($formats['tiff']);
-        }
-        if (!$formats) {
-            return ['1 = 0', []];
-        }
-        $mimetypes = array_column($formats, 'mimetype');
-        [$sql, $params] = $DB->get_in_or_equal($mimetypes, SQL_PARAMS_NAMED, 'mime');
-        return ["f.mimetype {$sql}", $params];
+        return \tool_imageoptimizer\course_optout::selection_sql($this->tiff_available());
     }
 
     /**
@@ -178,7 +167,7 @@ class process_images extends \core\task\scheduled_task {
     protected function process_batch(): void {
         global $DB;
 
-        if (!get_config('tool_imageoptimizer', 'enabled')) {
+        if (!get_config('tool_imageoptimizer', 'enabled') && !\tool_imageoptimizer\course_optout::any_explicitly_enabled()) {
             return;
         }
 
@@ -220,11 +209,13 @@ class process_images extends \core\task\scheduled_task {
         // before its header is checked, and the stored mimetype comes from the
         // file name alone, so a huge file named *.png could exhaust the memory
         // of every cron run and stop all optimization.
-        if (isset(self::enabled_source_formats()['tiff']) && !$this->tiff_available()) {
+        if (
+            !$this->tiff_available() &&
+            (isset(self::enabled_source_formats()['tiff']) || \tool_imageoptimizer\course_optout::any_custom_format('tiff'))
+        ) {
             mtrace('tool_imageoptimizer: TIFF files are deferred because Imagick with TIFF support is unavailable.');
         }
         [$mimecondition, $params] = $this->source_mimetype_condition();
-        $exclusion = \tool_imageoptimizer\course_optout::get_exclusion_sql();
         [$componentexclusion, $componentparams] = \tool_imageoptimizer\component_exclusion::get_exclusion_sql();
         $sql = "SELECT f.*
                   FROM {files} f
@@ -238,7 +229,6 @@ class process_images extends \core\task\scheduled_task {
                    AND NOT (f.component = 'user' AND f.filearea = 'draft')
                    AND f.referencefileid IS NULL
                    AND o.id IS NULL
-                   {$exclusion}
                    {$componentexclusion}
               ORDER BY f.id ASC";
 
@@ -425,7 +415,6 @@ class process_images extends \core\task\scheduled_task {
 
             [$idsql, $params] = $DB->get_in_or_equal(array_keys($tracking), SQL_PARAMS_NAMED, 'track');
             [$mimecondition, $mimeparams] = $this->source_mimetype_condition();
-            $exclusion = \tool_imageoptimizer\course_optout::get_exclusion_sql();
             [$componentexclusion, $componentparams] = \tool_imageoptimizer\component_exclusion::get_exclusion_sql();
             $params += $mimeparams + $componentparams;
             $params['maxsize'] = static::max_filesize();
@@ -441,7 +430,6 @@ class process_images extends \core\task\scheduled_task {
                     AND f.component <> 'tool_imageoptimizer'
                     AND NOT (f.component = 'user' AND f.filearea = 'draft')
                     AND f.referencefileid IS NULL
-                    {$exclusion}
                     {$componentexclusion}",
                 $params
             );
@@ -643,7 +631,10 @@ class process_images extends \core\task\scheduled_task {
         // A file that has aliases pointing at it is skipped as well: replacing
         // it would detach those aliases into standalone copies of the old bytes.
         $imageinfo = @getimagesizefromstring($content);
-        $allowedtypes = array_merge(...array_column(self::enabled_source_formats(), 'types'));
+        $allowedtypes = array_merge(...array_column(
+            \tool_imageoptimizer\course_optout::formats_for_context($file->get_contextid()),
+            'types'
+        ));
         if (
             $imageinfo === false
             || !in_array($imageinfo[2], $allowedtypes, true)
@@ -809,7 +800,7 @@ class process_images extends \core\task\scheduled_task {
             throw $e;
         }
 
-        $this->record_processed($newfile, $originalsize, strlen($newcontent), $file->get_userid(), $tracking);
+        $this->record_processed($newfile, $originalsize, strlen($newcontent), $file->get_userid(), $tracking, sha1($content));
         $this->reduced++;
         return $originalsize - strlen($newcontent);
     }
@@ -830,13 +821,15 @@ class process_images extends \core\task\scheduled_task {
      *                            original when the file was left unchanged)
      * @param int|null $userid owner of the original file; defaults to the owner of $file
      * @param \stdClass|null $tracking existing row when re-evaluating
+     * @param string|null $originalhash content hash before this optimization
      */
     private function record_processed(
         \stored_file $file,
         int $originalsize,
         int $optimizedsize,
         ?int $userid = null,
-        ?\stdClass $tracking = null
+        ?\stdClass $tracking = null,
+        ?string $originalhash = null
     ): void {
         global $DB;
 
@@ -848,11 +841,14 @@ class process_images extends \core\task\scheduled_task {
             if ($optimizedsize >= $originalsize) {
                 return;
             }
-            // A changed size means the file was replaced since its last pass;
-            // the old savings no longer describe the current file.
-            $firstsize = (int) $tracking->optimizedsize === $originalsize
-                ? (int) $tracking->originalsize : $originalsize;
+            // A changed size or content hash means the file was replaced since its last pass.
+            $samefile = (int) $tracking->optimizedsize === $originalsize &&
+                (empty($tracking->optimizedhash) || $tracking->optimizedhash === $originalhash);
+            $firstsize = $samefile ? (int) $tracking->originalsize : $originalsize;
             $saved = max(0, $firstsize - $optimizedsize);
+            if ($samefile && (int) $tracking->savedbytes > 0) {
+                $originalhash = $tracking->originalhash ?? null;
+            }
             $DB->update_record('tool_imageoptimizer_files', (object) [
                 'id' => $tracking->id,
                 'userid' => $userid ? (int) $userid : null,
@@ -861,6 +857,8 @@ class process_images extends \core\task\scheduled_task {
                 'optimizedsize' => $optimizedsize,
                 'timeprocessed' => time(),
                 'savedbytes' => $saved,
+                'originalhash' => $originalhash,
+                'optimizedhash' => $file->get_contenthash(),
             ]);
             $this->updated = true;
             $this->added[1] += (int) ($saved > 0) - (int) ($tracking->savedbytes > 0);
@@ -870,6 +868,8 @@ class process_images extends \core\task\scheduled_task {
 
         $DB->insert_record('tool_imageoptimizer_files', (object) [
             'pathnamehash'  => $file->get_pathnamehash(),
+            'originalhash'  => $originalhash,
+            'optimizedhash' => $originalhash === null ? null : $file->get_contenthash(),
             'contextid'     => $file->get_contextid(),
             'component'     => $file->get_component(),
             'filearea'      => $file->get_filearea(),

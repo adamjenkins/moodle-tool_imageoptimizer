@@ -2,6 +2,25 @@
 
 All notable changes to `tool_imageoptimizer` are documented here.
 
+## [Unreleased]
+
+### Added
+
+- Course managers can override the default activation and source formats for
+  their course, including enabling optimization when the site default is off.
+  Course settings are included in course backups.
+- The administrator report shows each optimized file's Moodle path and, when
+  known, the original content's default `filedir` path for locating backups.
+  Original hashes were not recorded for older optimizations.
+
+### Changed
+
+- The site activation and source format settings are defaults, not restrictions
+  on courses. Existing course opt-outs remain in effect. Administrators can
+  disable course overrides if they do not want courses to change these defaults,
+  or restrict `tool/imageoptimizer:manageoptout` by role.
+- The course activation selector shows whether the site default is enabled.
+
 ## [1.7.0] - 2026-12-17
 
 ### Added

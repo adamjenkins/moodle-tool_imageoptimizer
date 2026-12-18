@@ -32,15 +32,22 @@ eligible images already within both limits are still recompressed, while images
 exceeding those dimensions at or below the minimum file size are not processed.
 The original is only replaced when the resulting file is smaller.
 
+The administrator report shows each optimized file's Moodle identity and, for
+new optimizations, the original content's default `filedir` path. The path
+identifies content in a backup; it does not mean the original is still present.
+Older records may not have an original content hash. Alternative Moodle file
+systems may store content elsewhere.
+
 Images in labels and course section descriptions are eligible after the form
 is saved. While editing, Moodle uses temporary `draftfile.php` URLs; draft
 files are deliberately excluded to avoid altering an open form or bypassing
 course exclusions. Once saved, the permanent files are processed by a later
 scheduled task run, subject to the same size, exclusion and safety checks.
 
-The source formats can be selected in the settings. JPEG, PNG, GIF, WebP and
-AVIF are enabled by default; TIFF is disabled by default and requires Imagick
-in the scheduled task. The selection applies to both new files and manual
+The default source formats can be selected in the site settings; individual
+courses can override them when course settings are allowed. JPEG, PNG, GIF,
+WebP and AVIF are enabled by default; TIFF is disabled by default and requires
+Imagick in the scheduled task. The selection applies to both new files and manual
 reoptimization, based on each file's current stored format. With no source
 format selected, no images are examined.
 
@@ -95,8 +102,8 @@ saved; nothing is sent, and nothing is retried, when the site sends no email.
 
 Re-encoding can further reduce image quality or remove metadata, even if the
 file format is unchanged. No original backup is retained. The pass waits while
-optimization is disabled or suspended; progress resumes with the scheduled
-task. The report retains cumulative savings for files that have not been
+no optimization is enabled or optimization is suspended; progress resumes with
+the scheduled task. The report retains cumulative savings for files that have not been
 replaced independently since their previous pass.
 
 When a pass finishes, the primary site administrator receives an email with
@@ -137,7 +144,8 @@ and a file that large is not an image under the 40-megapixel limit.
 
 > **Warning:** optimization replaces the original file in every component
 > (course files, forum posts, submissions, user files) and **keeps no
-> backup**. The task ships disabled; enable it only once you accept that.
+> backup**. Optimization is disabled by default, but authorized course managers
+> can enable it for their courses. Allow this only once you accept that.
 > Uninstalling the plugin does not restore the originals.
 
 ## Why the filename never changes
@@ -167,11 +175,11 @@ Site administration → Plugins → Admin tools → Image optimizer:
 
 | Setting | Description | Default |
 |---|---|---|
-| Enable image optimization | Master on/off switch for the scheduled task | Off |
+| Enable image optimization by default | Default activation for courses and files outside courses | Off |
 | Enable course reports | Lets teachers view and download their course report | On |
-| Allow courses to opt out | Lets teachers exclude their course from optimization | On |
+| Allow course image optimization settings | Lets authorized users override activation and formats for their course | On |
 | Minimum file size (KB) | Only images larger than this are processed | 500 |
-| Source formats | Formats to examine; TIFF requires Imagick | JPEG, PNG, GIF, WebP, AVIF |
+| Default source formats | Default formats to examine; TIFF requires Imagick | JPEG, PNG, GIF, WebP, AVIF |
 | Accept possible TIFF metadata loss | Allow TIFF optimization when metadata preservation cannot be verified | Off |
 | Excluded components | Components whose images are never optimized, chosen from a searchable list | (none) |
 | Accept metadata loss when using GD | Allow GD even though metadata may be lost | Off |
@@ -179,36 +187,42 @@ Site administration → Plugins → Admin tools → Image optimizer:
 | Compression quality (1-100) | Used when re-encoding lossy formats (JPEG/WEBP/AVIF) | 80 |
 | Target format | Keep original, or convert everything to JPEG, WEBP or AVIF (needs Imagick or GD with AVIF support) | Keep original |
 
-## Course opt-out
+## Course settings
 
 Users with the `tool/imageoptimizer:manageoptout` capability (editing teachers
 and managers by default) get an *Image optimization* entry in the course
-menu, also while optimization is still switched off, so a course can opt out
-before the first run. Ticking "Do not optimize the images of this course" excludes every file
-of the course and of its activities from the scheduled task, for example in a
-course about image formats. Unticking it makes the files eligible again.
-Files that were optimized before the opt-out are **not** restored, since no
-backup is kept. If the administrator turns off "Allow courses to opt out",
-existing opt-outs are ignored. Each change of a course's opt-out is logged in
-the course log ("Course image optimization opt-out updated"). The capability
-carries the data-loss risk flag, because opting back in lets the next run
-replace the course's original images.
+menu. They can inherit the site activation default (shown in the form), enable or disable their
+course independently, and either inherit the default source formats or choose
+their own, including formats not enabled by default on the site. Choosing no
+formats prevents any image in that course from being selected. These choices
+apply to the course and its activities; the site-wide safety checks and component
+exclusions still apply. In particular, TIFF still requires Imagick, and possible
+metadata loss requires administrator consent.
 
-The opt-out is on by default, so after upgrading any editing teacher can opt
-their course out. Turn off "Allow courses to opt out" if you want every course
-optimized.
+Existing opt-outs remain in effect. Files already optimized are **not**
+restored when a course is disabled. If the administrator disables "Allow course
+image optimization settings", all course overrides are ignored and the site
+defaults apply. This setting is enabled by default, so authorized course
+managers can enable optimization even when the site default is off. Disable it
+if that is not desired. To stop all image optimization, disable the scheduled
+task or disable course overrides and set the site default to off.
 
-The opt-out travels with the course. Restoring a backup of an opted-out course,
-copying it, or importing its activities into another course opts that course
-out too, when the user running the restore or import holds
-`tool/imageoptimizer:manageoptout` in that course. A restore only ever turns the
-opt-out on. Backups made before 1.2.0, or
-on a site without this plugin, restore as before, and a site without this plugin
-ignores the opt-out in a backup.
+To prevent editing teachers from changing course settings while retaining access
+for managers, remove `tool/imageoptimizer:manageoptout` from the editing teacher
+role. Check other assigned roles too: an allowed role may still grant the
+capability. Removing the capability prevents further changes but does not clear
+existing course choices. Disabling the site setting instead ignores all existing
+choices, including opt-outs; they take effect again if it is re-enabled.
+
+Course settings are included in course backups and restored by users with
+`tool/imageoptimizer:manageoptout`. Importing activities does not copy format or
+activation overrides, but continues to apply a source course's opt-out to the
+target. A restore or import never enables an already opted-out target course.
+Older backups and sites without this plugin remain compatible.
 
 ## Excluded components
 
-The course opt-out only reaches files that live in a course or its activities.
+Course settings only reach files that live in a course or its activities.
 Some components keep images elsewhere, or need their originals untouched on
 the whole site, for example:
 

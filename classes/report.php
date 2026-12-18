@@ -205,7 +205,7 @@ class report {
      */
     public static function rows_sql(string $where = ''): string {
         $ctxfields = \context_helper::get_preload_record_columns_sql('ctx');
-        return "SELECT o.id, o.filename, o.contextid, f.component, f.filearea, f.itemid,
+        return "SELECT o.id, o.filename, o.contextid, o.originalhash, f.component, f.filearea, f.itemid,
                        o.originalsize, o.optimizedsize, o.savedbytes, o.timeprocessed,
                        f.id AS fileid, f.filepath,
                        ctx.contextlevel AS contextlevel, ctx.instanceid AS contextinstanceid,

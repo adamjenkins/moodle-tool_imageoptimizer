@@ -34,8 +34,19 @@ class course_optout extends \moodleform {
      */
     protected function definition() {
         $mform = $this->_form;
-        $mform->addElement('advcheckbox', 'optout', get_string('course:optout', 'tool_imageoptimizer'));
-        $mform->addHelpButton('optout', 'course:optout', 'tool_imageoptimizer');
+        $sitedefault = get_config('tool_imageoptimizer', 'enabled') ? get_string('yes') : get_string('no');
+        $mform->addElement('select', 'enabled', get_string('course:enabled', 'tool_imageoptimizer'), [
+            -1 => get_string('course:inherit', 'tool_imageoptimizer', $sitedefault),
+            1 => get_string('yes'),
+            0 => get_string('no'),
+        ]);
+        $mform->setType('enabled', PARAM_INT);
+        $mform->addElement('advcheckbox', 'customformats', get_string('course:customformats', 'tool_imageoptimizer'));
+        foreach (array_keys(\tool_imageoptimizer\task\process_images::SOURCE_FORMATS) as $format) {
+            $name = 'format_' . $format;
+            $mform->addElement('advcheckbox', $name, get_string('format:' . $format, 'tool_imageoptimizer'));
+            $mform->disabledIf($name, 'customformats', 'notchecked');
+        }
         $this->add_action_buttons();
     }
 }

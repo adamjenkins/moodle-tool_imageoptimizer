@@ -73,6 +73,29 @@ final class report_test extends \advanced_testcase {
         $this->assertTrue(course_report::is_allowed());
     }
 
+    public function test_admin_backup_path_shows_original_hash_or_unknown(): void {
+        $table = new \tool_imageoptimizer\output\files_table(new \moodle_url('/'), 1);
+        $row = (object) [
+            'fileid' => 1,
+            'contextid' => 42,
+            'component' => 'course',
+            'filearea' => 'section',
+            'itemid' => 7,
+            'filepath' => '/images/',
+            'filename' => '<photo>.png',
+            'originalhash' => str_repeat('ab', 20),
+        ];
+        $path = $table->col_backuppath($row);
+        $this->assertStringContainsString('/42/course/section/7/images/&lt;photo&gt;.png', $path);
+        $this->assertStringContainsString('filedir/ab/ab/' . $row->originalhash, $path);
+
+        $row->originalhash = null;
+        $this->assertStringContainsString(
+            get_string('report:originalpathunknown', 'tool_imageoptimizer'),
+            $table->col_backuppath($row)
+        );
+    }
+
     public function test_get_summary_with_no_tracked_files(): void {
         $this->resetAfterTest();
 
