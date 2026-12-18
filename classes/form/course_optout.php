@@ -34,8 +34,9 @@ class course_optout extends \moodleform {
      */
     protected function definition() {
         $mform = $this->_form;
+        $sitedefault = get_config('tool_imageoptimizer', 'enabled') ? get_string('yes') : get_string('no');
         $mform->addElement('select', 'enabled', get_string('course:enabled', 'tool_imageoptimizer'), [
-            -1 => get_string('course:inherit', 'tool_imageoptimizer'),
+            -1 => get_string('course:inherit', 'tool_imageoptimizer', $sitedefault),
             1 => get_string('yes'),
             0 => get_string('no'),
         ]);

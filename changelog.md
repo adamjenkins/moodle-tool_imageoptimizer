@@ -19,6 +19,7 @@ All notable changes to `tool_imageoptimizer` are documented here.
   on courses. Existing course opt-outs remain in effect. Administrators can
   disable course overrides if they do not want courses to change these defaults,
   or restrict `tool/imageoptimizer:manageoptout` by role.
+- The course activation selector shows whether the site default is enabled.
 
 ## [1.7.0] - 2026-12-17
 

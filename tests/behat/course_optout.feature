@@ -24,16 +24,32 @@ Feature: Teachers can opt a course out of image optimization
       | enabled | 0 | tool_imageoptimizer |
     And I am on the "C1" "Course" page logged in as "teacher1"
     When I navigate to "Image optimization" in current page administration
-    Then I set the field "Optimize images in this course" to "Yes"
+    Then I set the field "Optimize images in this course" to "Use the site default (No)"
+    And the field "Optimize images in this course" matches value "-1"
+    And I set the field "Optimize images in this course" to "Yes"
     And I set the field "Choose formats for this course instead of the site defaults" to "1"
     And I set the field "PNG" to "1"
     And I press "Save changes"
     And I should see "Changes saved"
     And the field "Optimize images in this course" matches value "1"
     And the field "PNG" matches value "1"
-    And I set the field "Optimize images in this course" to "Use the site default"
+    And I set the field "Optimize images in this course" to "Use the site default (No)"
     And I press "Save changes"
     And the field "Optimize images in this course" matches value "-1"
+
+  Scenario: The inherited activation choice shows the current site default
+    Given the following config values are set as admin:
+      | enabled | 1 | tool_imageoptimizer |
+    And I am on the "C1" "Course" page logged in as "teacher1"
+    When I navigate to "Image optimization" in current page administration
+    Then I set the field "Optimize images in this course" to "Use the site default (Yes)"
+    And the field "Optimize images in this course" matches value "-1"
+    And I set the field "Optimize images in this course" to "No"
+    And I press "Save changes"
+    And the field "Optimize images in this course" matches value "0"
+    When I set the field "Optimize images in this course" to "Use the site default (Yes)"
+    And I press "Save changes"
+    Then the field "Optimize images in this course" matches value "-1"
 
   Scenario: A student cannot reach the opt-out page
     Given I am on the "C1" "Course" page logged in as "student1"

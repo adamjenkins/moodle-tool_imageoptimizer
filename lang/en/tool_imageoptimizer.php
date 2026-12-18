@@ -27,7 +27,7 @@ defined('MOODLE_INTERNAL') || die();
 $string['cachedef_sitestats'] = 'Image optimization report totals';
 $string['course:customformats'] = 'Choose formats for this course instead of the site defaults';
 $string['course:enabled'] = 'Optimize images in this course';
-$string['course:inherit'] = 'Use the site default';
+$string['course:inherit'] = 'Use the site default ({$a})';
 $string['course:intro'] = 'Large images can be resized and recompressed automatically. Images already optimized are not restored when optimization is disabled. Other site-wide safety settings and exclusions still apply.';
 $string['course:notallowed'] = 'The administrator did not allow courses to change image optimization settings.';
 $string['course:optout'] = 'Do not optimize the images of this course';

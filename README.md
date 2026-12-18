@@ -191,7 +191,7 @@ Site administration → Plugins → Admin tools → Image optimizer:
 
 Users with the `tool/imageoptimizer:manageoptout` capability (editing teachers
 and managers by default) get an *Image optimization* entry in the course
-menu. They can inherit the site activation default, enable or disable their
+menu. They can inherit the site activation default (shown in the form), enable or disable their
 course independently, and either inherit the default source formats or choose
 their own, including formats not enabled by default on the site. Choosing no
 formats prevents any image in that course from being selected. These choices
